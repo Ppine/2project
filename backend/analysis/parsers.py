@@ -26,6 +26,7 @@ FORMATS = {
         "date": "거래일자",
         "merchant": "내용",
         "amount": "금액",
+        "pay_type": "구분",  # 카드결제 | 계좌이체 | 자동이체. 계좌번호가 아니라 결제 유형이라 저장해도 된다
     },
 }
 IMAGE_TYPES = {
@@ -50,6 +51,15 @@ class Transaction:
     merchant: str
     amount: int
     approval_no: str = ""
+    pay_type: str = ""  # "card" | "transfer" | "" (명세서에 구분 열이 없으면 알 수 없음)
+
+
+def _pay_type(value: str) -> str:
+    if "이체" in value:
+        return "transfer"
+    if "카드" in value:
+        return "card"
+    return ""
 
 
 def parse_statement(filename: str, data: bytes, image_reader=None) -> list[Transaction]:
@@ -79,6 +89,7 @@ def parse_statement(filename: str, data: bytes, image_reader=None) -> list[Trans
                     merchant=row[mapping["merchant"]],
                     amount=_parse_amount(row[mapping["amount"]]),
                     approval_no=row.get(mapping.get("approval_no", ""), ""),
+                    pay_type=_pay_type(row.get(mapping.get("pay_type", ""), "")),
                 )
             )
         except ValueError as e:

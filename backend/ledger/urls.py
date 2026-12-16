@@ -11,6 +11,8 @@ urlpatterns = [
     path("statements/<int:statement_id>/", api.StatementDetailView.as_view()),
     path("subscriptions/", api.SubscriptionListView.as_view()),
     path("subscriptions/state/", api.SubscriptionStateView.as_view()),
+    path("subscriptions/kind/", api.SubscriptionKindView.as_view()),
+    path("subscriptions/manual/", api.ManualSubscriptionView.as_view()),
     path("charges/explain/", api.ExplainChargeView.as_view()),
     path("notifications/", api.NotificationIngestView.as_view()),
     path("service-candidates/", api.ServiceCandidateView.as_view()),

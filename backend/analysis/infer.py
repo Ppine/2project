@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from .clean import describe_merchant, normalize_name
+from . import extras
 from .detect import Recurring, add_months, detect_subscriptions, find_cycle
 from .parsers import Transaction
 
@@ -296,12 +297,18 @@ def explain_charge(
 
 
 def analyze(transactions: list[Transaction], fees: list[Fee], aliases=None, llm=None,
-            states: dict | None = None, as_of: date | None = None) -> dict:
+            states: dict | None = None, as_of: date | None = None, kinds: dict | None = None,
+            manual: list[dict] | None = None, today: date | None = None) -> dict:
     """구독 목록·월 합계·알림 (MCP list_subscriptions, 웹 대시보드).
 
     states: 사용자가 표시한 구독 상태 (키 -> (status, 표시한 날짜)). 키는 가맹점 또는 (가맹점, 금액).
     as_of: 결제가 끊겼는지 판단하는 기준일 (명세서가 덮는 마지막 날짜). 없으면 마지막 거래일.
+    kinds: 사용자가 구독 ↔ 고정 지출로 바꾼 줄 (키 -> "subscription" | "fixed").
+    manual: 직접 추가한 구독 (ManualSubscription.to_dict()). 무료 체험이면 결제 예정일 알림을 만든다.
+    today: 무료 체험 알림 기준일 (기본 오늘).
     """
+    today = today or date.today()
+    kinds = kinds or {}
     if as_of is None and transactions:
         as_of = max(tx.date for tx in transactions)
     subscriptions = []
@@ -310,6 +317,8 @@ def analyze(transactions: list[Transaction], fees: list[Fee], aliases=None, llm=
         top = result["candidates"][0] if result["candidates"] else None
         confirmed = top is not None and result["confidence"] == "high"
         service = top["service"] if confirmed else sub.raw_merchant
+        kind = kinds.get((sub.merchant.cleaned, sub.amount)) or kinds.get(sub.merchant.cleaned) or extras.default_kind(
+            sub.merchant.cleaned, sub.charges, result["confidence"], bool(result["candidates"]))
         subscriptions.append({
             "service": service,
             "plan": top["plan"] if confirmed else None,
@@ -324,22 +333,31 @@ def analyze(transactions: list[Transaction], fees: list[Fee], aliases=None, llm=
             "price_history": sub.price_history,
             "cancel": cancel_info(top["service"], sub.merchant.channel, fees, sub.merchant.intermediary)
             if confirmed else None,
+            "kind": kind,
+            "category": extras.category_of(service, fees) if confirmed else None,
             **subscription_status(sub, states or {}, as_of),
             **result,
         })
+    subscriptions.extend(extras.merge_manual(subscriptions, extras.manual_entries(manual or [], fees, today)))
     subscriptions.sort(key=lambda s: s["next_payment_date"])
 
-    counted = [s for s in subscriptions if counts_toward_total(s)]
-    total = sum(s["monthly_amount"] for s in counted)
+    # 구독 합계에는 고정 지출과 무료 체험(아직 내지 않음)을 넣지 않는다
+    def in_total(s):
+        return s["kind"] == extras.SUBSCRIPTION and not s.get("trial") and counts_toward_total(s)
+
+    total = sum(s["monthly_amount"] for s in subscriptions if in_total(s))
+    fixed_total = sum(s["monthly_amount"] for s in subscriptions
+                      if s["kind"] == extras.FIXED and counts_toward_total(s))
     for s in subscriptions:
         # 소비 분석 비중: 월 환산 구독료 합계 대비. 합계에서 빠진 구독(해지 등)은 None.
-        s["share"] = round(s["monthly_amount"] / total * 100, 1) if total and counts_toward_total(s) else None
+        s["share"] = round(s["monthly_amount"] / total * 100, 1) if total and in_total(s) else None
     return {
         "subscriptions": subscriptions,
         "monthly_total": total,
+        "fixed_total": fixed_total,
         "currency": "KRW",
         "as_of": as_of.isoformat() if as_of else None,
-        "alerts": build_alerts(subscriptions),
+        "alerts": build_alerts(subscriptions, today),
     }
 
 
@@ -375,7 +393,7 @@ def counts_toward_total(sub: dict) -> bool:
     return sub["status"] == "active" or (sub["status"] == "lapsed" and sub["missed_cycles"] < 2)
 
 
-def build_alerts(subscriptions: list[dict]) -> list[dict]:
+def build_alerts(subscriptions: list[dict], today: date | None = None) -> list[dict]:
     """구독 목록과 분리해서 보여 줄 알림. 중요한 것부터."""
     alerts = []
     for s in subscriptions:
@@ -398,10 +416,13 @@ def build_alerts(subscriptions: list[dict]) -> list[dict]:
                            "missed_cycles": s["missed_cycles"],
                            "message": f"{s['service']} 예상 결제일({s['next_payment_date']})이 지났는데 결제가 없어요. "
                                       "해지했다면 '해지했어요'로 표시해 주세요"})
-        if s["confidence"] != "high":
+        if s["confidence"] != "high" and s.get("kind") != extras.FIXED:
             alerts.append({**base, "type": "needs_review", "date": s["last_charge_date"],
                            "message": f"{s['merchant']} {s['amount']:,}원 결제의 실제 서비스를 확인해 주세요"})
-    order = ["recharged_after_cancel", "price_change", "lapsed", "needs_review"]
+    alerts += extras.trial_alerts(subscriptions, today or date.today())
+    alerts += extras.duplicate_alerts(subscriptions)
+    order = ["recharged_after_cancel", "trial_ending", "duplicate_service", "price_change", "lapsed",
+             "duplicate_category", "needs_review"]
     return sorted(alerts, key=lambda a: order.index(a["type"]))
 
 

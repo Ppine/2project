@@ -279,8 +279,8 @@ def test_parser_reads_card_and_transfer_mix():
         "2026.04.21,자동이체,신한 입출금 ***-***-118204,SKT 통신요금,\"49,000\",고정비\n"
     ).encode()
     assert parse_statement("mix.csv", data) == [
-        Transaction(date(2026, 4, 7), "NETFLIX.COM", 13500),
-        Transaction(date(2026, 4, 21), "SKT 통신요금", 49000),
+        Transaction(date(2026, 4, 7), "NETFLIX.COM", 13500, pay_type="card"),
+        Transaction(date(2026, 4, 21), "SKT 통신요금", 49000, pay_type="transfer"),
     ]
 
 

@@ -318,7 +318,7 @@ body:has(.alerts-drawer[open]) { overflow: hidden; }
 .candidate-wrap { width: 100%; max-width: 240px; }
 .candidate-label { display: block; margin-bottom: 4px; color: var(--muted); font-size: 12px; }
 .candidate-list { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; margin-bottom: 6px; }
-.candidate-button { display: inline-flex; align-items: center; gap: 6px; max-width: 120px; padding: 6px 9px; overflow: hidden; border: 1px solid #f8edc9; border-radius: 7px; background: var(--white); color: var(--navy); font-size: 13px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+.candidate-button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 6px 9px; border: 1px solid #f8edc9; border-radius: 7px; background: var(--white); color: var(--navy); font-size: 13px; font-weight: 700; text-align: left; overflow-wrap: anywhere; }
 .candidate-button span { color: var(--mist); font-size: 12px; }
 .candidate-button:hover { background: var(--coral); }
 .candidate-button:disabled { opacity: .6; }
@@ -545,3 +545,17 @@ body:has(.alerts-drawer[open]) { overflow: hidden; }
 @media (max-width: 780px) {
   .sidebar-open .main-area::after { display: none; }
 }
+
+.summary-arrow { position: absolute; top: 16px; right: 18px; font-size: 18px; font-weight: 800; opacity: .55; transition: transform .15s ease, opacity .15s ease; }
+.summary-card-link:hover .summary-arrow { opacity: 1; transform: translateX(3px); }
+.scroll-section { scroll-margin-top: 80px; }
+.subscription-item.needs-review { box-shadow: inset 4px 0 0 var(--coral, #f08a6c); background: #fff9f4; }
+.scroll-section.flash .subscription-panel { animation: review-flash 1.4s ease; }
+@keyframes review-flash { 0%, 60% { box-shadow: 0 0 0 3px #f08a6c88; } 100% { box-shadow: none; } }
+
+.add-subscription-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; margin-bottom: 12px; padding: 16px; border-radius: 12px; background: var(--white); }
+.add-subscription-form label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.add-subscription-form input, .add-subscription-form select { padding: 8px 10px; border: 1px solid #f8edc9; border-radius: 8px; font: inherit; color: var(--navy); background: var(--white); }
+.add-subscription-form .trial-check { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; }
+.add-subscription-form .trial-check input { width: auto; }
+.fixed-panel summary small { display: block; margin-top: 2px; color: var(--muted); font-weight: 500; }

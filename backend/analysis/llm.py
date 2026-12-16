@@ -12,7 +12,7 @@ import os
 logger = logging.getLogger(__name__)
 
 # 무료 등급에서 쓸 수 있는 모델. .env 의 GEMINI_MODEL 로 바꿀 수 있다.
-DEFAULT_MODEL = "gemini-3.8-flash"
+DEFAULT_MODEL = "gemini-3.5-flash"  # 11/09 테스트에서 응답이 확인된 모델. 3.8 은 504·타임아웃이 났다
 # 대시보드 요청 안에서 동기로 부르므로, 응답이 늦으면 포기하고 규칙 기반 결과만 쓴다.
 TIMEOUT_MS = int(os.environ.get("GEMINI_TIMEOUT_MS", "20000"))
 # 캡처 이미지는 한 번에 수십 줄을 읽어야 해서 더 오래 기다린다. 업로드할 때 한 번만 부른다.
@@ -91,7 +91,18 @@ def _model() -> str:
     return os.environ.get("GEMINI_MODEL") or DEFAULT_MODEL
 
 
-def _generate_json(client, model: str, input, schema: dict, max_tokens: int, task: str) -> dict | None:
+def is_quota_error(e: Exception) -> bool:
+    text = str(e)
+    return "429" in text or "RESOURCE_EXHAUSTED" in text or "Rate limit" in text
+
+
+class QuotaTracker:
+    """무료 한도(429)를 만났는지 기억해, 업로드 응답에서 화면에 안내할 수 있게 한다."""
+
+    quota_exceeded = False
+
+
+def _generate_json(client, model: str, input, schema: dict, max_tokens: int, task: str, tracker=None) -> dict | None:
     """JSON 응답을 dict 로. 실패하면 None — 호출한 쪽이 규칙 기반 결과로 계속 진행한다."""
     try:
         interaction = client.interactions.create(
@@ -104,6 +115,8 @@ def _generate_json(client, model: str, input, schema: dict, max_tokens: int, tas
         # Interactions API 의 예외는 google.genai.errors 와 계층이 달라 공개 import 경로가 없다.
         # 무료 등급 한도 초과(429)·타임아웃·네트워크 오류 모두 여기로 온다.
         logger.warning("Gemini %s 실패: %s", task, e)
+        if tracker is not None and is_quota_error(e):
+            tracker.quota_exceeded = True
         return None
     if interaction.status != "completed" or not interaction.output_text:
         logger.warning("Gemini %s 중단: %s", task, interaction.status)
@@ -115,7 +128,7 @@ def _generate_json(client, model: str, input, schema: dict, max_tokens: int, tas
         return None
 
 
-class GeminiInferer:
+class GeminiInferer(QuotaTracker):
     # 대시보드를 열 때마다 분석을 다시 돌리므로, 같은 반복 결제는 서버가 켜져 있는 동안 한 번만 묻는다.
     _cache: dict[tuple, list[dict]] = {}
 
@@ -131,14 +144,14 @@ class GeminiInferer:
         return cls()
 
     def __call__(self, merchant: str, amount: int, cycle: str, dates: list[str], fees: list) -> list[dict]:
-        key = (self.model, merchant, amount, cycle, tuple(dates))
+        key = (self.model, merchant, amount, cycle)  # 결제일은 키에서 뺀다: 새 달 명세서에도 같은 답을 쓴다
         if key in self._cache:
             return self._cache[key]
         fee_lines = [f"{f.service}/{f.plan}/{f.price}{f.currency}/{f.route or 'web'}" for f in fees]
         prompt = PROMPT.format(
             merchant=merchant, amount=amount, cycle=cycle, dates=", ".join(dates), fees="; ".join(fee_lines)
         )
-        result = _generate_json(self.client, self.model, prompt, SCHEMA, 2000, "출처 추론")
+        result = _generate_json(self.client, self.model, prompt, SCHEMA, 2000, "출처 추론", self)
         try:
             candidates = result["candidates"][:3]
         except (KeyError, TypeError):
@@ -147,7 +160,7 @@ class GeminiInferer:
         return candidates
 
 
-class GeminiStatementReader:
+class GeminiStatementReader(QuotaTracker):
     """은행·카드앱 캡처 이미지에서 거래 목록을 읽는다. 이미지 전체가 Gemini 로 전송된다."""
 
     def __init__(self, client=None, model: str | None = None):
@@ -168,8 +181,44 @@ class GeminiStatementReader:
             {"type": "text", "text": STATEMENT_PROMPT.format(today=date.today().isoformat())},
             {"type": "image", "data": base64.b64encode(data).decode(), "mime_type": mime_type},
         ]
-        result = _generate_json(self.client, self.model, content, STATEMENT_SCHEMA, 16000, "캡처 이미지 판독")
+        result = _generate_json(self.client, self.model, content, STATEMENT_SCHEMA, 16000, "캡처 이미지 판독", self)
         try:
             return list(result["transactions"])
         except (KeyError, TypeError):
             return None
+
+
+class StoredInferer:
+    """조회(GET) 때 쓰는 추론기: DB 에 저장된 결과만 읽고 Gemini 는 부르지 않는다.
+
+    업로드 때 `PersistentInferer` 가 저장해 둔 결과를 쓰므로 대시보드가 바로 열린다.
+    """
+
+    quota_exceeded = False
+
+    def __call__(self, merchant, amount, cycle, dates, fees) -> list[dict]:
+        from ledger.models import InferenceResult
+
+        return InferenceResult.lookup(merchant, amount, cycle) or []
+
+
+class PersistentInferer:
+    """업로드 때 쓰는 추론기: 저장된 결과가 없을 때만 Gemini 를 부르고, 성공하면 DB 에 저장한다."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    @property
+    def quota_exceeded(self) -> bool:
+        return self.inner.quota_exceeded
+
+    def __call__(self, merchant, amount, cycle, dates, fees) -> list[dict]:
+        from ledger.models import InferenceResult
+
+        stored = InferenceResult.lookup(merchant, amount, cycle)
+        if stored is not None:
+            return stored
+        candidates = self.inner(merchant, amount, cycle, dates, fees)
+        if candidates:  # 실패(빈 결과)는 저장하지 않아 다음 업로드에서 다시 시도한다
+            InferenceResult.store(merchant, amount, cycle, candidates)
+        return candidates

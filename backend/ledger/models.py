@@ -55,6 +55,7 @@ class Transaction(models.Model):
     cleaned_merchant = models.CharField(max_length=255)
     amount = models.IntegerField()
     approval_no = models.CharField(max_length=32, blank=True)
+    pay_type = models.CharField(max_length=10, blank=True)  # card | transfer | "" (모름)
     # 같은 알림을 두 번 보내도 한 건만 저장한다 (앱이 재전송하는 경우)
     notification_id = models.CharField(max_length=255, null=True)
 
@@ -65,11 +66,11 @@ class Transaction(models.Model):
     @classmethod
     def from_parsed(cls, t: ParsedTransaction, **fields) -> "Transaction":
         return cls(date=t.date, merchant=t.merchant, cleaned_merchant=clean_merchant(t.merchant),
-                   amount=t.amount, approval_no=t.approval_no, **fields)
+                   amount=t.amount, approval_no=t.approval_no, pay_type=t.pay_type, **fields)
 
     def to_parsed(self) -> ParsedTransaction:
         return ParsedTransaction(date=self.date, merchant=self.merchant, amount=self.amount,
-                                 approval_no=self.approval_no)
+                                 approval_no=self.approval_no, pay_type=self.pay_type)
 
     def dedupe_key(self) -> tuple:
         return (self.date, self.cleaned_merchant, self.amount, self.approval_no)
@@ -142,6 +143,33 @@ class MerchantAlias(models.Model):
         }
 
 
+class InferenceResult(models.Model):
+    """Gemini 가 추론한 출처 후보. 가맹점·금액·주기만 키로 쓰고 사용자 정보는 없어 사용자 간에 공유한다.
+
+    업로드할 때 한 번 저장하고, 대시보드 조회는 이 값만 읽는다 (조회 때 Gemini 를 부르지 않는다).
+    """
+
+    cleaned_merchant = models.CharField(max_length=255)
+    amount = models.IntegerField()
+    cycle = models.CharField(max_length=10)
+    candidates = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["cleaned_merchant", "amount", "cycle"],
+                                               name="unique_inference")]
+
+    @classmethod
+    def lookup(cls, merchant: str, amount: int, cycle: str):
+        row = cls.objects.filter(cleaned_merchant=merchant, amount=amount, cycle=cycle).first()
+        return row.candidates if row else None
+
+    @classmethod
+    def store(cls, merchant: str, amount: int, cycle: str, candidates: list) -> None:
+        cls.objects.update_or_create(cleaned_merchant=merchant, amount=amount, cycle=cycle,
+                                     defaults={"candidates": candidates})
+
+
 class SubscriptionState(models.Model):
     """사용자가 표시한 구독 상태. 결제 이력과 따로 저장해, 명세서를 다시 올려도 해지 표시가 유지된다.
 
@@ -172,6 +200,49 @@ class SubscriptionState(models.Model):
                 (s.status, s.changed_at.astimezone().date())
             for s in cls.objects.filter(owner=owner)
         }
+
+
+class SubscriptionKind(models.Model):
+    """사용자가 구독 ↔ 고정 지출로 바꾼 줄. 키 규칙은 SubscriptionState 와 같다."""
+
+    SUBSCRIPTION = "subscription"
+    FIXED = "fixed"
+    KINDS = [(SUBSCRIPTION, "구독"), (FIXED, "고정 지출")]
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    cleaned_merchant = models.CharField(max_length=255)
+    amount = models.IntegerField(null=True, blank=True)
+    kind = models.CharField(max_length=20, choices=KINDS)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["owner", "cleaned_merchant", "amount"],
+                                               name="unique_subscription_kind")]
+
+    @classmethod
+    def as_dict(cls, owner) -> dict:
+        return {
+            (k.cleaned_merchant, k.amount) if k.amount is not None else k.cleaned_merchant: k.kind
+            for k in cls.objects.filter(owner=owner)
+        }
+
+
+class ManualSubscription(models.Model):
+    """명세서에 없어서 사용자가 직접 추가한 구독. 무료 체험이면 결제 예정일에 알림을 띄운다."""
+
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    service = models.CharField(max_length=100)
+    amount = models.IntegerField(null=True, blank=True)  # 비우면 구독료 표의 금액을 쓴다
+    cycle = models.CharField(max_length=10, default="monthly")  # monthly | yearly
+    next_payment_date = models.DateField()
+    is_trial = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["next_payment_date", "id"]
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "service": self.service, "amount": self.amount, "cycle": self.cycle,
+                "next_payment_date": self.next_payment_date, "is_trial": self.is_trial}
 
 
 class AgentToken(models.Model):

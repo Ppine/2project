@@ -9,11 +9,14 @@ from rest_framework.views import APIView
 
 from analysis.clean import clean_merchant, describe_merchant
 from analysis.infer import analyze, explain_charge, match_service_candidates
-from analysis.llm import GeminiInferer, GeminiStatementReader
+from analysis.llm import GeminiInferer, GeminiStatementReader, PersistentInferer, StoredInferer
 from analysis.notifications import parse_notification
 from analysis.parsers import UnsupportedFormat, parse_statement
 
-from .models import MerchantAlias, ServiceFee, Statement, SubscriptionState, Transaction
+from datetime import date
+
+from .models import (ManualSubscription, MerchantAlias, ServiceFee, Statement, SubscriptionKind, SubscriptionState,
+                     Transaction)
 from .permissions import DashboardPermission, IsAppToken
 
 NO_TRANSACTIONS = {"error": "no_transactions", "detail": "아직 수집된 결제 내역이 없습니다."}
@@ -22,16 +25,23 @@ NO_TRANSACTIONS = {"error": "no_transactions", "detail": "아직 수집된 결�
 # 모든 함수는 owner(로그인한 사용자 또는 토큰 주인)의 데이터만 다룬다.
 
 
-def _engine_inputs(owner):
-    return ServiceFee.all_fees(), MerchantAlias.as_dict(owner), GeminiInferer.from_env()
+def _engine_inputs(owner, infer: bool = False):
+    """infer=True(업로드)일 때만 Gemini 를 부르고 결과를 저장한다. 그 밖에는 저장된 추론 결과만 읽는다."""
+    gemini = GeminiInferer.from_env() if infer else None
+    llm = PersistentInferer(gemini) if gemini else StoredInferer()
+    return ServiceFee.all_fees(), MerchantAlias.as_dict(owner), llm
 
 
-def _analysis(owner) -> dict:
-    fees, aliases, llm = _engine_inputs(owner)
+def _analysis(owner, infer: bool = False) -> dict:
+    fees, aliases, llm = _engine_inputs(owner, infer)
     transactions = Transaction.all_parsed(owner)
     result = analyze(transactions, fees, aliases, llm, states=SubscriptionState.as_dict(owner),
-                     as_of=Transaction.coverage_end(owner))
-    return {"transactions": len(transactions), **result}
+                     as_of=Transaction.coverage_end(owner), kinds=SubscriptionKind.as_dict(owner),
+                     manual=[m.to_dict() for m in ManualSubscription.objects.filter(owner=owner)])
+    body = {"transactions": len(transactions), **result}
+    if llm.quota_exceeded:
+        body["llm_quota_exceeded"] = True  # 화면에 "AI 사용 한도를 넘었어요" 안내를 띄운다
+    return body
 
 
 def _statements(owner) -> list[dict]:
@@ -39,7 +49,9 @@ def _statements(owner) -> list[dict]:
 
 
 def _has_transactions(owner) -> bool:
-    return Transaction.objects.filter(owner=owner).exists()
+    """분석할 내용이 있는가: 명세서·알림 거래가 있거나 직접 추가한 구독이 있다."""
+    return (Transaction.objects.filter(owner=owner).exists()
+            or ManualSubscription.objects.filter(owner=owner).exists())
 
 
 class DashboardView(APIView):
@@ -65,12 +77,15 @@ class StatementUploadView(DashboardView):
         upload = request.FILES.get("file")
         if not upload:
             return Response({"error": "no_file", "detail": "명세서 파일을 선택해 주세요."}, status.HTTP_400_BAD_REQUEST)
+        reader = GeminiStatementReader.from_env()
         try:
-            parsed = parse_statement(upload.name, upload.read(), GeminiStatementReader.from_env())
+            parsed = parse_statement(upload.name, upload.read(), reader)
         except UnsupportedFormat as e:
-            return Response(
-                {"error": "unsupported_format", "detail": str(e), "reason": e.reason}, status.HTTP_400_BAD_REQUEST
-            )
+            body = {"error": "unsupported_format", "detail": str(e), "reason": e.reason}
+            if reader and reader.quota_exceeded:
+                body["detail"] = "AI 사용 한도를 넘어 이미지를 읽지 못했어요. 내일 다시 시도하거나 CSV 파일을 올려 주세요."
+                body["llm_quota_exceeded"] = True
+            return Response(body, status.HTTP_400_BAD_REQUEST)
 
         owner = request.user
         with transaction.atomic():
@@ -91,7 +106,7 @@ class StatementUploadView(DashboardView):
             if not new_rows:  # 이미 올린 내용뿐이면 목록에 빈 명세서를 남기지 않는다
                 statement.delete()
 
-        result = _analysis(owner)
+        result = _analysis(owner, infer=True)
         summary = {"filename": upload.name, "transactions": len(parsed), "added": len(new_rows),
                    "skipped": len(parsed) - len(new_rows)}
         return Response({"statement": summary, "statements": _statements(owner), **result}, status.HTTP_201_CREATED)
@@ -151,6 +166,75 @@ class SubscriptionStateView(DashboardView):
     def delete(self, request):
         deleted, _ = SubscriptionState.objects.filter(owner=request.user).delete()
         return Response({"deleted": deleted})
+
+
+class SubscriptionKindView(DashboardView):
+    """사용자가 한 줄을 구독 ↔ 고정 지출로 옮긴다."""
+
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        merchant = str(request.data.get("merchant", "")).strip()
+        kind = str(request.data.get("kind", "")).strip()
+        amount = request.data.get("amount")
+        try:
+            amount = int(str(amount).replace(",", "")) if amount is not None else None
+        except ValueError:
+            amount = "invalid"
+        valid = {SubscriptionKind.SUBSCRIPTION, SubscriptionKind.FIXED}
+        if not merchant or kind not in valid or amount == "invalid":
+            return Response({"error": "bad_request",
+                             "detail": "merchant, kind(subscription|fixed) 와 amount(정수, 선택)가 필요합니다."},
+                            status.HTTP_400_BAD_REQUEST)
+        info = describe_merchant(merchant)
+        key_amount = amount if info.intermediary else None  # 직접 결제 가맹점은 요금이 바뀌어도 같은 줄이다
+        SubscriptionKind.objects.update_or_create(owner=request.user, cleaned_merchant=info.cleaned,
+                                                  amount=key_amount, defaults={"kind": kind})
+        return Response(_analysis(request.user))
+
+    def delete(self, request):
+        deleted, _ = SubscriptionKind.objects.filter(owner=request.user).delete()
+        return Response({"deleted": deleted})
+
+
+class ManualSubscriptionView(DashboardView):
+    """명세서에 없는 구독을 직접 추가·삭제한다. 무료 체험이면 결제 예정일이 가까워질 때 알림이 뜬다."""
+
+    parser_classes = [JSONParser]
+
+    def post(self, request):
+        data = request.data
+        service = str(data.get("service", "")).strip()
+        cycle = str(data.get("cycle", "monthly")).strip()
+        amount = data.get("amount")
+        try:
+            amount = int(str(amount).replace(",", "")) if amount not in (None, "") else None
+            next_date = date.fromisoformat(str(data.get("next_payment_date", "")))
+        except ValueError:
+            amount, next_date = "invalid", None
+        if (not service or len(service) > 100 or cycle not in ("monthly", "yearly") or amount == "invalid"
+                or (amount is not None and amount < 0) or next_date is None):
+            return Response({"error": "bad_request",
+                             "detail": "service, cycle(monthly|yearly), next_payment_date(YYYY-MM-DD) 가 필요하고 "
+                                       "amount 는 0 이상의 정수여야 합니다."}, status.HTTP_400_BAD_REQUEST)
+        ManualSubscription.objects.create(owner=request.user, service=service, amount=amount, cycle=cycle,
+                                          next_payment_date=next_date, is_trial=bool(data.get("is_trial")))
+        return Response(_analysis(request.user), status.HTTP_201_CREATED)
+
+    def delete(self, request):
+        """?id=<번호> 한 건, id 가 없으면 직접 추가한 구독 전체 (데모 초기화)."""
+        owner = request.user
+        manual_id = request.query_params.get("id")
+        rows = ManualSubscription.objects.filter(owner=owner)
+        if manual_id is not None:
+            if not manual_id.isdigit():
+                return Response({"error": "bad_request", "detail": "id 는 숫자여야 합니다."},
+                                status.HTTP_400_BAD_REQUEST)
+            rows = rows.filter(id=int(manual_id))
+        deleted, _ = rows.delete()
+        if manual_id is not None and not deleted:
+            return Response({"error": "not_found", "detail": "구독을 찾지 못했습니다."}, status.HTTP_404_NOT_FOUND)
+        return Response({"deleted": deleted, **(_analysis(owner) if _has_transactions(owner) else {})})
 
 
 class NotificationIngestView(APIView):

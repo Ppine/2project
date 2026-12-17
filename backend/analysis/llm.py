@@ -14,8 +14,9 @@ logger = logging.getLogger(__name__)
 
 # 무료 등급에서 쓸 수 있는 모델. .env 의 GEMINI_MODEL 로 바꿀 수 있다.
 DEFAULT_MODEL = "gemini-3.5-flash"  # 11/09 테스트에서 응답이 확인된 모델. 3.8 은 504·타임아웃이 났다
-# 대시보드 요청 안에서 동기로 부르므로, 응답이 늦으면 포기하고 규칙 기반 결과만 쓴다.
-TIMEOUT_MS = int(os.environ.get("GEMINI_TIMEOUT_MS", "20000"))
+# 업로드 요청 안에서 동기로 부르므로, 응답이 너무 늦으면 포기하고 규칙 기반 결과만 쓴다.
+# 응답이 17초 안팎으로 걸릴 때가 있어(12/17 실측) 20초는 자주 끊겼다. 조회(GET)는 저장된 결과만 읽으므로 길어도 된다.
+TIMEOUT_MS = int(os.environ.get("GEMINI_TIMEOUT_MS", "45000"))
 # 캡처 이미지는 한 번에 수십 줄을 읽어야 해서 더 오래 기다린다. 업로드할 때 한 번만 부른다.
 IMAGE_TIMEOUT_MS = 90000
 SCHEMA = {

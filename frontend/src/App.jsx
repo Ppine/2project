@@ -4,23 +4,34 @@ import demoCsv from "../../data/demo_card_2026.csv?raw";
 const DEMO_FILENAME = "demo_card_2026.csv";
 const CYCLE_LABELS = { monthly: "월", yearly: "연" };
 const won = (n) => `${Number(n ?? 0).toLocaleString("ko-KR")}원`;
+const CURRENCY_MARKS = { USD: "$", EUR: "€", GBP: "£", JPY: "¥" };
+// 해외 결제는 원화 청구액 옆에 현지 금액을 (20$)처럼 붙인다. 요금표로 짐작한 값이면 "약"을 붙인다.
+function foreignLabel(foreign) {
+  if (!foreign?.amount) return null;
+  const mark = CURRENCY_MARKS[foreign.currency];
+  const value = Number(foreign.amount).toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+  return `(${foreign.estimated ? "약 " : ""}${mark ? `${value}${mark}` : `${value} ${foreign.currency}`})`;
+}
 
 const LOCAL_SERVICES = [
   {
     merchant: "네이버플러스멤버십",
     service: "Naver Plus Membership",
+    category: "쇼핑멤버십",
     plan: "멤버십",
     cancel: { via: "web", url: "https://nid.naver.com/membership/my" },
   },
   {
     merchant: "NETFLIX.COM",
     service: "Netflix",
+    category: "OTT",
     plan: "스탠다드",
     cancel: { via: "web", url: "https://www.netflix.com/account/membership/cancel" },
   },
   {
     merchant: "APPLE.COM/BILL",
     service: "iCloud+",
+    category: "클라우드",
     plan: "200GB",
     cancel: {
       via: "app_store",
@@ -31,12 +42,14 @@ const LOCAL_SERVICES = [
   {
     merchant: "쿠팡(와우멤버십)",
     service: "Coupang Wow",
+    category: "쇼핑멤버십",
     plan: "와우 멤버십",
     cancel: { via: "web", url: "https://loyalty.coupang.com/loyalty/management/home" },
   },
   {
     merchant: "GOOGLE*SPEAK",
     service: "Speak",
+    category: "교육",
     plan: "프리미엄",
     cancel: {
       via: "google_play",
@@ -47,6 +60,7 @@ const LOCAL_SERVICES = [
   {
     merchant: "PAYPAL *SPOTIFY",
     service: "Spotify",
+    category: "음악",
     plan: "Premium",
     cancel: {
       via: "web",
@@ -57,6 +71,7 @@ const LOCAL_SERVICES = [
     merchant: "토스페이먼츠",
     amount: 14900,
     service: "YouTube Premium",
+    category: "OTT",
     plan: "Premium",
     cancel: { via: "web", url: "https://www.youtube.com/paid_memberships" },
   },
@@ -94,7 +109,22 @@ const ALERT_META = {
   price_change: { icon: "↗", label: "금액 변경", tone: "warn" },
   lapsed: { icon: "?", label: "결제 확인 안 됨", tone: "muted" },
   needs_review: { icon: "✦", label: "출처 확인", tone: "info" },
+  trial_ending: { icon: "⏰", label: "무료 체험 결제 예정", tone: "danger" },
+  duplicate_service: { icon: "⧉", label: "중복 결제", tone: "warn" },
+  duplicate_category: { icon: "≈", label: "비슷한 구독", tone: "info" },
 };
+const TRIAL_ALERT_DAYS = 3;
+// 같은 분야를 여러 개 구독해도 이상하지 않은 분야는 중복 알림에서 뺀다 (백엔드 analysis/extras.py 와 같은 값)
+const CATEGORY_DUPLICATE_SKIP = ["멤버십", "쇼핑멤버십", "통신사 구독", "메신저", "배달"];
+const nameKey = (value) => String(value).toUpperCase().replace(/[^0-9A-Z가-힣]/g, "");
+const isoToday = () => new Date().toISOString().slice(0, 10);
+const addDaysIso = (iso, days) => {
+  const d = new Date(`${iso}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+};
+const daysBetween = (fromIso, toIso) =>
+  Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86400000);
 
 const SHARE_COLORS = [
   "#F3F0E5",
@@ -122,17 +152,90 @@ function parseCsvLine(line) {
 
 const countsTowardTotal = (s) =>
   s.status === "active" || (s.status === "lapsed" && s.missed_cycles < 2);
+// 구독 합계에는 고정 지출과 아직 내지 않는 무료 체험을 넣지 않는다
+const inTotal = (s) => s.kind !== "fixed" && !s.trial && countsTowardTotal(s);
+
+function duplicateAlertsLocal(subscriptions) {
+  const active = subscriptions.filter(
+    (s) => s.status !== "cancelled" && s.kind !== "fixed" && s.confidence === "high" && !s.trial,
+  );
+  const alerts = [];
+  const byService = {};
+  for (const s of active) (byService[nameKey(s.service)] ??= []).push(s);
+  for (const group of Object.values(byService)) {
+    const merchants = [...new Set(group.map((s) => s.merchant))].sort();
+    if (merchants.length > 1)
+      alerts.push({
+        type: "duplicate_service",
+        service: group[0].service,
+        merchant: group[0].merchant,
+        amount: group[0].amount,
+        date: group.map((s) => s.last_charge_date ?? "").sort().at(-1),
+        message: `${group[0].service}를 ${merchants.length}곳(${merchants.join(" · ")})에서 따로 결제하고 있어요. 하나만 필요한지 확인해 보세요`,
+      });
+  }
+  const byCategory = {};
+  for (const s of active)
+    if (s.category && !CATEGORY_DUPLICATE_SKIP.includes(s.category))
+      (byCategory[s.category] ??= {})[nameKey(s.service)] ??= s;
+  for (const [category, services] of Object.entries(byCategory)) {
+    const group = Object.values(services);
+    if (group.length > 1)
+      alerts.push({
+        type: "duplicate_category",
+        service: group[0].service,
+        merchant: group[0].merchant,
+        amount: group[0].amount,
+        date: group.map((s) => s.last_charge_date ?? "").sort().at(-1),
+        message: `${category} 구독이 ${group.length}개예요 (${group.map((s) => s.service).join(", ")}). 모두 쓰고 있는지 확인해 보세요`,
+      });
+  }
+  return alerts;
+}
+
+function trialAlertsLocal(subscriptions) {
+  const today = isoToday();
+  const alerts = [];
+  for (const s of subscriptions) {
+    if (!s.trial) continue;
+    const days = daysBetween(today, s.next_payment_date);
+    if (days > TRIAL_ALERT_DAYS) continue;
+    const when = days === 0 ? "오늘" : `${days}일 뒤(${s.next_payment_date})`;
+    alerts.push({
+      type: "trial_ending",
+      service: s.service,
+      merchant: s.merchant,
+      amount: s.amount,
+      date: s.next_payment_date,
+      days_left: days,
+      message:
+        days >= 0
+          ? `무료 체험 중인 ${s.service}가 ${when} 결제돼요. 계속 쓸 게 아니라면 그 전에 해지하세요`
+          : `${s.service} 무료 체험 결제 예정일(${s.next_payment_date})이 지났어요. 결제됐는지 확인해 보세요`,
+    });
+  }
+  return alerts;
+}
+
+const ALERT_ORDER = [
+  "recharged_after_cancel",
+  "trial_ending",
+  "duplicate_service",
+  "price_change",
+  "lapsed",
+  "duplicate_category",
+  "needs_review",
+];
 
 // 백엔드 analyze()와 같은 모양으로 합계·비중·알림을 채운다 (오프라인 데모용).
 function finalizeLocal(base) {
-  const counted = base.subscriptions.filter(countsTowardTotal);
-  const total = counted.reduce((sum, s) => sum + s.monthly_amount, 0);
+  const total = base.subscriptions.filter(inTotal).reduce((sum, s) => sum + s.monthly_amount, 0);
+  const fixedTotal = base.subscriptions
+    .filter((s) => s.kind === "fixed" && countsTowardTotal(s))
+    .reduce((sum, s) => sum + s.monthly_amount, 0);
   const subscriptions = base.subscriptions.map((s) => ({
     ...s,
-    share:
-      total && countsTowardTotal(s)
-        ? Math.round((s.monthly_amount / total) * 1000) / 10
-        : null,
+    share: total && inTotal(s) ? Math.round((s.monthly_amount / total) * 1000) / 10 : null,
   }));
   const alerts = [];
   for (const s of subscriptions) {
@@ -149,7 +252,7 @@ function finalizeLocal(base) {
         message: `${s.service} 요금이 ${Math.abs(after - before).toLocaleString("ko-KR")}원 ${after > before ? "올랐어요" : "내렸어요"} (${won(before)} → ${won(after)})`,
       });
     }
-    if (s.confidence !== "high")
+    if (s.confidence !== "high" && s.kind !== "fixed")
       alerts.push({
         type: "needs_review",
         service: s.service,
@@ -159,7 +262,42 @@ function finalizeLocal(base) {
         message: `${s.merchant} ${won(s.amount)} 결제의 실제 서비스를 확인해 주세요`,
       });
   }
-  return { ...base, subscriptions, monthly_total: total, alerts };
+  alerts.push(...trialAlertsLocal(subscriptions), ...duplicateAlertsLocal(subscriptions));
+  alerts.sort((a, b) => ALERT_ORDER.indexOf(a.type) - ALERT_ORDER.indexOf(b.type));
+  return { ...base, subscriptions, monthly_total: total, fixed_total: fixedTotal, alerts };
+}
+
+// 오프라인 데모용 구독 한 줄. 백엔드 analyze() 의 항목과 같은 모양이다.
+function localEntry(fields) {
+  const amount = fields.amount ?? 0;
+  const cycle = fields.cycle ?? "monthly";
+  return {
+    plan: null,
+    cycle,
+    monthly_amount: cycle === "yearly" ? Math.round(amount / 12) : amount,
+    first_charge_date: null,
+    last_charge_date: null,
+    charge_count: 0,
+    price_history: [],
+    confidence: "high",
+    candidates: [{ service: fields.service, confidence: "high" }],
+    evidence: [],
+    cancel: {
+      via: "app",
+      url: null,
+      host: null,
+      verified: false,
+      steps: `${fields.service} 앱 > 설정 > 구독·멤버십 관리에서 해지`,
+    },
+    status: "active",
+    status_changed_on: null,
+    missed_cycles: 0,
+    kind: "subscription",
+    category: null,
+    merchant: fields.service,
+    ...fields,
+    amount,
+  };
 }
 
 function makeLocalDemo(csv) {
@@ -220,9 +358,47 @@ function makeLocalDemo(csv) {
         status: "active",
         status_changed_on: null,
         missed_cycles: 0,
+        kind: "subscription",
+        category: definition.category ?? null,
       },
     ];
-  }).sort((a, b) => a.next_payment_date.localeCompare(b.next_payment_date));
+  });
+
+  // 데모 명세서에 없는 가상 항목: 고정 지출 분리, 중복 결제, 무료 체험 알림을 체험용에서도 보여 주기 위한 예시다.
+  const lastDate = dates.at(-1);
+  const monthly = (day) => addDaysIso(lastDate, day - Number(lastDate.slice(8)));
+  subscriptions.push(
+    localEntry({
+      service: "월세", merchant: "이체 월세", amount: 450000, kind: "fixed", charge_count: 6,
+      last_charge_date: monthly(25), next_payment_date: addDaysIso(monthly(25), 30),
+      first_charge_date: addDaysIso(monthly(25), -150), evidence: ["매월 계좌이체"],
+    }),
+    localEntry({
+      service: "SKT 통신요금", merchant: "SKT 통신요금", amount: 49000, kind: "fixed", charge_count: 6,
+      last_charge_date: monthly(20), next_payment_date: addDaysIso(monthly(20), 30),
+      first_charge_date: addDaysIso(monthly(20), -150), evidence: ["매월 자동이체"],
+    }),
+    localEntry({
+      service: "YouTube Premium", merchant: "APPLE.COM/BILL", amount: 14900, category: "OTT", charge_count: 3,
+      last_charge_date: monthly(9), next_payment_date: addDaysIso(monthly(9), 30),
+      first_charge_date: addDaysIso(monthly(9), -60), evidence: ["Apple 결제 — 같은 서비스를 Google·토스로도 결제"],
+      cancel: { via: "app_store", url: "https://apps.apple.com/account/subscriptions", host: "apps.apple.com",
+        verified: true, steps: "iPhone 설정 > 내 이름 > 구독에서 해지" },
+    }),
+    localEntry({
+      service: "Claude", merchant: "ANTHROPIC", amount: 28650, category: "AI", charge_count: 4,
+      foreign: { amount: 20, currency: "USD", estimated: false },
+      last_charge_date: monthly(12), next_payment_date: addDaysIso(monthly(12), 30),
+      first_charge_date: addDaysIso(monthly(12), -90), evidence: ["매월 해외 결제 (20$)"],
+      cancel: { via: "web", url: "https://support.anthropic.com/en/articles/8325617-how-do-i-cancel-my-paid-claude-subscription",
+        host: "support.anthropic.com", verified: true, steps: "설정 > 결제에서 구독 취소" },
+    }),
+    localEntry({
+      service: "Duolingo", amount: 12900, category: "교육", trial: true, source: "manual", manual_id: "local-trial",
+      next_payment_date: addDaysIso(isoToday(), 2), evidence: ["무료 체험 중 — 직접 추가"],
+    }),
+  );
+  subscriptions.sort((a, b) => a.next_payment_date.localeCompare(b.next_payment_date));
 
   return finalizeLocal({
     transactions: transactions.length,
@@ -325,6 +501,7 @@ function useHoverSidebar() {
 function App() {
   const [result, setResult] = useState(null);
   const [subscriptionSort, setSubscriptionSort] = useState("amount");
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [alertsOpen, setAlertsOpen] = useState(false);
@@ -458,6 +635,8 @@ function App() {
           ? `명세서 ${files.length - failed.length}개에서 새 결제 ${added}건을 가져왔어요.`
           : "이미 가져온 결제뿐이라 새로 추가된 내역이 없어요.",
       );
+      if (last.llm_quota_exceeded)
+        setNotice((n) => `${n} AI 사용 한도를 넘어서 일부 구독의 서비스는 직접 골라야 해요.`);
     }
     if (failed.length) setError(failed.join(" / "));
     setLoading(false);
@@ -515,6 +694,82 @@ function App() {
     }
   }
 
+  // 구독 ↔ 고정 지출로 옮기기
+  async function setSubscriptionKind(sub, kind) {
+    if (offlineDemo) {
+      setResult((current) =>
+        finalizeLocal({
+          ...current,
+          subscriptions: current.subscriptions.map((item) =>
+            item.merchant === sub.merchant && item.amount === sub.amount ? { ...item, kind } : item,
+          ),
+        }),
+      );
+      return;
+    }
+    try {
+      applyResult(
+        await api("/api/subscriptions/kind/", jsonPost({ merchant: sub.merchant, amount: sub.amount, kind })),
+      );
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
+  // 명세서에 없는 구독을 직접 추가한다. 성공하면 true.
+  async function addManualSubscription(form) {
+    setError("");
+    if (offlineDemo) {
+      setResult((current) =>
+        finalizeLocal({
+          ...current,
+          subscriptions: [
+            ...current.subscriptions,
+            localEntry({
+              service: form.service,
+              amount: form.amount ? Number(form.amount) : 0,
+              cycle: form.cycle,
+              trial: form.is_trial,
+              source: "manual",
+              manual_id: `local-${Date.now()}`,
+              next_payment_date: form.next_payment_date,
+              evidence: [form.is_trial ? "무료 체험 중 — 직접 추가" : "직접 추가한 구독"],
+            }),
+          ].sort((a, b) => a.next_payment_date.localeCompare(b.next_payment_date)),
+        }),
+      );
+      setNotice(`'${form.service}'를 추가했어요.`);
+      return true;
+    }
+    try {
+      applyResult(await api("/api/subscriptions/manual/", jsonPost({ ...form, amount: form.amount || null })));
+      setNotice(`'${form.service}'를 추가했어요.`);
+      return true;
+    } catch (e) {
+      setError(e.message);
+      return false;
+    }
+  }
+
+  async function removeManualSubscription(sub) {
+    if (offlineDemo) {
+      setResult((current) =>
+        finalizeLocal({
+          ...current,
+          subscriptions: current.subscriptions.filter((item) => item.manual_id !== sub.manual_id),
+        }),
+      );
+      return;
+    }
+    try {
+      const data = await api(`/api/subscriptions/manual/?id=${sub.manual_id}`, { method: "DELETE" });
+      if (data.subscriptions) applyResult(data);
+      else setResult((cur) => ({ ...cur, subscriptions: [], alerts: [], monthly_total: 0, fixed_total: 0 }));
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
   async function resetData() {
     const ok = window.confirm(
       "올린 명세서, 확인한 서비스, 해지 표시를 모두 지울까요?\n지운 데이터는 되돌릴 수 없어요.",
@@ -522,7 +777,13 @@ function App() {
     if (!ok) return;
     // 내 계정의 명세서, 후보 선택 결과, 해지 표시를 모두 지워 처음 상태로 되돌립니다.
     await Promise.all(
-      ["/api/statements/", "/api/merchant-aliases/", "/api/subscriptions/state/"].map(
+      [
+        "/api/statements/",
+        "/api/merchant-aliases/",
+        "/api/subscriptions/state/",
+        "/api/subscriptions/kind/",
+        "/api/subscriptions/manual/",
+      ].map(
         (path) => api(path, { method: "DELETE" }).catch(() => {}),
       ),
     );
@@ -589,8 +850,13 @@ function App() {
     );
 
   const subscriptions = result?.subscriptions ?? [];
-  const current = subscriptions.filter((s) => s.status !== "cancelled");
+  const active = subscriptions.filter((s) => s.status !== "cancelled");
+  const current = active.filter((s) => s.kind !== "fixed");
+  const fixedRows = active.filter((s) => s.kind === "fixed");
   const sortedCurrent = [...current].sort((a, b) => {
+    // 서비스가 확정되지 않은 구독을 맨 위에 모은다 (UAT 20)
+    const reviewDiff = Number(b.confidence !== "high") - Number(a.confidence !== "high");
+    if (reviewDiff) return reviewDiff;
     if (subscriptionSort === "date") {
       return (b.last_charge_date ?? "").localeCompare(a.last_charge_date ?? "");
     }
@@ -600,6 +866,18 @@ function App() {
     return Number(b.amount ?? 0) - Number(a.amount ?? 0);
   });
   const cancelled = subscriptions.filter((s) => s.status === "cancelled");
+  // 요약 카드를 누르면 페이지를 바꾸지 않고 내 구독 섹션으로 스크롤한다 (UAT 19)
+  const scrollToSubscriptions = (event, flash = false) => {
+    const target = document.getElementById("section-subscriptions");
+    if (!target) return; // 다른 페이지에서는 링크(#subscriptions)로 이동
+    event.preventDefault();
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (flash) {
+      target.classList.remove("flash");
+      void target.offsetWidth;
+      target.classList.add("flash");
+    }
+  };
   const alertKey = (alert) =>
     [alert.type, alert.merchant, alert.service, alert.amount, alert.date, alert.message].join("|");
   const alerts = (result?.alerts ?? []).filter((alert) => !dismissedAlerts.includes(alertKey(alert)));
@@ -672,7 +950,7 @@ function App() {
             <div className="demo-side-card">
               <span className="demo-dot" />
               데모 데이터
-              <p>가상 결제 내역으로 서비스를 둘러보고 있어요.</p>
+              <p>가상 결제 내역이에요.</p>
             </div>
           )}
           <div className="profile-row">
@@ -830,20 +1108,29 @@ function App() {
                     <a
                       className="summary-card summary-card-link primary-summary"
                       href="#subscriptions"
-                      aria-label="내 구독 목록에서 구독료 상세 보기"
+                      aria-label="내 구독 목록으로 이동"
+                      onClick={(e) => scrollToSubscriptions(e)}
                     >
                       <div className="summary-label">
                         매달 나가는 구독료 <span className="mini-icon">₩</span>
                       </div>
                       <strong>{won(result.monthly_total)}</strong>
                       <div className="summary-foot">
-                        해지한 구독을 뺀 월 환산 금액
+                        {result.fixed_total
+                          ? `고정 지출 ${won(result.fixed_total)}은 따로 봐요`
+                          : "해지한 구독을 뺀 월 환산 금액"}
                       </div>
+                      <span className="summary-arrow" aria-hidden="true">→</span>
                       <div className="summary-decoration" aria-hidden="true">
                         ₩
                       </div>
                     </a>
-                    <article className="summary-card">
+                    <a
+                      className="summary-card summary-card-link"
+                      href="#subscriptions"
+                      aria-label="내 구독 목록으로 이동"
+                      onClick={(e) => scrollToSubscriptions(e)}
+                    >
                       <div className="summary-label">
                         구독 중 <span className="mini-icon blue-icon">◷</span>
                       </div>
@@ -854,13 +1141,15 @@ function App() {
                       <div className="summary-foot">
                         {cancelled.length
                           ? `해지한 구독 ${cancelled.length}건 제외`
-                          : "여러 결제처에서 모았어요"}
+                          : "목록에서 하나씩 볼 수 있어요"}
                       </div>
-                    </article>
+                      <span className="summary-arrow" aria-hidden="true">→</span>
+                    </a>
                     <a
                       className="summary-card summary-card-link coral-summary"
-                      href="#insights"
-                      aria-label="확인할 항목 페이지 열기"
+                      href="#subscriptions"
+                      aria-label="확인할 구독을 목록 맨 위에서 보기"
+                      onClick={(e) => scrollToSubscriptions(e, true)}
                     >
                       <div className="summary-label">
                         확인할 항목 <span className="mini-icon coral-icon">!</span>
@@ -869,7 +1158,10 @@ function App() {
                         {needsReview}
                         <small>건</small>
                       </strong>
-                      <div className="summary-foot">실제 서비스를 확인해 주세요</div>
+                      <div className="summary-foot">
+                        {needsReview ? "실제 서비스를 골라 주세요" : "모두 확인했어요"}
+                      </div>
+                      <span className="summary-arrow" aria-hidden="true">→</span>
                     </a>
                   </section>
                 )}
@@ -879,7 +1171,7 @@ function App() {
                 )}
 
                 {showOn("subscriptions") && (
-                  <>
+                  <div id="section-subscriptions" className="scroll-section">
                     <div className="section-heading">
                       <div>
                         <p className="eyebrow">YOUR SUBSCRIPTIONS</p>
@@ -899,8 +1191,19 @@ function App() {
                           </select>
                         </label>
                         <span className="list-count">{current.length}개 서비스</span>
+                        <button type="button" className="ghost-button" onClick={() => setAdding((v) => !v)}>
+                          {adding ? "닫기" : "+ 구독 직접 추가"}
+                        </button>
                       </div>
                     </div>
+                    {adding && (
+                      <AddSubscriptionForm
+                        onAdd={async (form) => {
+                          const ok = await addManualSubscription(form);
+                          if (ok) setAdding(false);
+                        }}
+                      />
+                    )}
                     <section className="subscription-panel">
                       <div className="table-head">
                         <span>서비스</span>
@@ -918,6 +1221,8 @@ function App() {
                             sub={sub}
                             offline={offlineDemo}
                             onStatus={setSubscriptionStatus}
+                            onKind={setSubscriptionKind}
+                            onRemoveManual={removeManualSubscription}
                             onConfirmed={(next, target) => {
                               if (offlineDemo && typeof next === "string") {
                                 setResult((cur) =>
@@ -949,6 +1254,28 @@ function App() {
                         ))
                       )}
                     </section>
+                    {fixedRows.length > 0 && (
+                      <details className="cancelled-panel fixed-panel" open>
+                        <summary>
+                          고정 지출 {fixedRows.length}개 · 월 {won(result.fixed_total)}{" "}
+                          <small>월세·통신비처럼 매달 나가지만 구독은 아니라서 구독료 합계에 넣지 않았어요</small>
+                        </summary>
+                        {fixedRows.map((sub) => (
+                          <div className="cancelled-row" key={`${sub.merchant}-${sub.amount}`}>
+                            <ServiceMark name={sub.service} />
+                            <div className="service-text">
+                              <b>{sub.service}</b>
+                              <small>
+                                {won(sub.amount)} · 최근 결제 {fullDate(sub.last_charge_date)}
+                              </small>
+                            </div>
+                            <button type="button" className="ghost-button" onClick={() => setSubscriptionKind(sub, "subscription")}>
+                              구독으로 옮기기
+                            </button>
+                          </div>
+                        ))}
+                      </details>
+                    )}
                     {cancelled.length > 0 && (
                       <details className="cancelled-panel">
                         <summary>
@@ -976,7 +1303,7 @@ function App() {
                         ))}
                       </details>
                     )}
-                  </>
+                  </div>
                 )}
 
                 {showOn("statements") && (
@@ -994,8 +1321,7 @@ function App() {
                   <span className="footer-lock">⌑</span>{" "}
                   {onlyDemo || offlineDemo ? (
                     <>
-                      실제 금융 정보가 아닌 <b>{DEMO_FILENAME}</b> 가상 결제 내역을
-                      분석한 데모예요.
+                      <b>{DEMO_FILENAME}</b>는 실제 금융 정보가 아닌 가상 결제 내역이에요.
                     </>
                   ) : (
                     <>직접 올린 명세서 {statements.length}개의 결제 내역을 분석했어요.</>
@@ -1864,12 +2190,15 @@ function CancelAction({ cancel }) {
   );
 }
 
-function Subscription({ sub, onConfirmed, onStatus, offline }) {
+function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, offline }) {
   const [open, setOpen] = useState(false);
+  const [everOpened, setEverOpened] = useState(false); // 한 번 열면 닫을 때도 내용을 남겨 두어 부드럽게 접는다
   const confirmed = sub.confidence === "high";
   const title = sub.service || sub.merchant;
   const lapsed = sub.status === "lapsed";
-  const primaryStatus = sub.recharged_after_cancel
+  const primaryStatus = sub.trial
+    ? { className: "review", label: "무료 체험 중" }
+    : sub.recharged_after_cancel
     ? { className: "danger", label: "해지 후 결제됨" }
     : lapsed
       ? { className: "lapsed", label: sub.missed_cycles > 1 ? "결제 끊김" : "결제 확인 안 됨" }
@@ -1877,13 +2206,16 @@ function Subscription({ sub, onConfirmed, onStatus, offline }) {
         ? { className: "confirmed", label: "서비스 확인됨" }
         : { className: "review", label: "출처 확인 필요" };
   return (
-    <article className={`subscription-item${open ? " open" : ""}`}>
+    <article className={`subscription-item${open ? " open" : ""}${confirmed ? "" : " needs-review"}`}>
       <div className="subscription-row">
         <button
           type="button"
           className="service-cell service-toggle"
           aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            setEverOpened(true);
+            setOpen((v) => !v);
+          }}
         >
           <ServiceMark name={title} />
           <span className="service-text">
@@ -1895,9 +2227,17 @@ function Subscription({ sub, onConfirmed, onStatus, offline }) {
         </button>
         <div className="amount-cell">
           <b>{won(sub.amount)}</b>
+          {foreignLabel(sub.foreign) && (
+            <small
+              className="foreign-amount"
+              title={sub.foreign.estimated ? "요금표의 달러 요금으로 짐작한 값이에요. 실제 청구액은 환율·세금에 따라 달라요" : "명세서에 적힌 해외 결제 금액"}
+            >
+              {foreignLabel(sub.foreign)}
+            </small>
+          )}
         </div>
         <div className="date-cell">
-          <b>{dateLabel(sub.last_charge_date)}</b>
+          <b>{sub.source === "manual" ? `${dateLabel(sub.next_payment_date)} 결제 예정` : dateLabel(sub.last_charge_date)}</b>
         </div>
         <div className="status-cell">
           <span className={`status-badge ${primaryStatus.className}`}>
@@ -1913,12 +2253,25 @@ function Subscription({ sub, onConfirmed, onStatus, offline }) {
           )}
         </div>
       </div>
-      {open && <SubscriptionDetail sub={sub} onStatus={onStatus} onConfirmed={onConfirmed} offline={offline} />}
+      <div className="detail-collapse">
+        <div className="detail-collapse-inner">
+          {everOpened && (
+            <SubscriptionDetail
+              sub={sub}
+              onStatus={onStatus}
+              onKind={onKind}
+              onRemoveManual={onRemoveManual}
+              onConfirmed={onConfirmed}
+              offline={offline}
+            />
+          )}
+        </div>
+      </div>
     </article>
   );
 }
 
-function SubscriptionDetail({ sub, onStatus, onConfirmed, offline }) {
+function SubscriptionDetail({ sub, onStatus, onKind, onRemoveManual, onConfirmed, offline }) {
   const [editingService, setEditingService] = useState(false);
   const history = sub.price_history ?? [];
   return (
@@ -2021,7 +2374,16 @@ function SubscriptionDetail({ sub, onStatus, onConfirmed, offline }) {
           빠지고, 나중에 다시 결제되면 알려드려요.
         </span>
         <div className="detail-action-buttons">
-          {sub.confidence === "high" && (
+          {sub.source === "manual" ? (
+            <button type="button" className="ghost-button danger" onClick={() => onRemoveManual(sub)}>
+              삭제
+            </button>
+          ) : (
+            <button type="button" className="ghost-button" onClick={() => onKind(sub, "fixed")}>
+              고정 지출로 옮기기
+            </button>
+          )}
+          {sub.confidence === "high" && sub.source !== "manual" && (
             <button type="button" className="ghost-button" onClick={() => setEditingService((value) => !value)}>
               {editingService ? "수정 닫기" : "서비스명 수정"}
             </button>
@@ -2032,6 +2394,58 @@ function SubscriptionDetail({ sub, onStatus, onConfirmed, offline }) {
         </div>
       </div>
     </div>
+  );
+}
+
+function AddSubscriptionForm({ onAdd }) {
+  const [form, setForm] = useState({
+    service: "",
+    amount: "",
+    cycle: "monthly",
+    next_payment_date: "",
+    is_trial: false,
+  });
+  const [saving, setSaving] = useState(false);
+  const set = (field) => (event) =>
+    setForm((cur) => ({
+      ...cur,
+      [field]: event.target.type === "checkbox" ? event.target.checked : event.target.value,
+    }));
+  async function submit(event) {
+    event.preventDefault();
+    setSaving(true);
+    await onAdd({ ...form, service: form.service.trim() });
+    setSaving(false);
+  }
+  return (
+    <form className="add-subscription-form" onSubmit={submit}>
+      <label>
+        서비스명
+        <input value={form.service} onChange={set("service")} maxLength={100} required placeholder="예: Netflix" />
+      </label>
+      <label>
+        금액 (비우면 구독료 표 기준)
+        <input value={form.amount} onChange={set("amount")} inputMode="numeric" pattern="[0-9,]*" placeholder="원" />
+      </label>
+      <label>
+        결제 주기
+        <select value={form.cycle} onChange={set("cycle")}>
+          <option value="monthly">매월</option>
+          <option value="yearly">매년</option>
+        </select>
+      </label>
+      <label>
+        다음 결제일
+        <input type="date" value={form.next_payment_date} onChange={set("next_payment_date")} required />
+      </label>
+      <label className="trial-check">
+        <input type="checkbox" checked={form.is_trial} onChange={set("is_trial")} />
+        무료 체험 중이에요 (결제일 {TRIAL_ALERT_DAYS}일 전부터 알려드려요)
+      </label>
+      <button type="submit" className="ghost-button" disabled={saving || !form.service.trim()}>
+        {saving ? "추가 중…" : "추가"}
+      </button>
+    </form>
   );
 }
 
@@ -2046,7 +2460,8 @@ function ConfirmService({ sub, onResult, offline, initialValue = "", hideInferre
   const hasExactCatalogMatch = serviceMatches.some(
     (item) => item.service.toLocaleLowerCase().replace(/[^0-9a-z가-힣]/g, "") === normalizedTypedName,
   );
-  const mustChooseCatalogMatch = serviceMatches.length > 0 && !hasExactCatalogMatch;
+  // 비슷한 정식 서비스가 있어도 막지 않는다: 직접 입력한 이름 그대로 저장할 수 있다 (UAT 16)
+  const typedDiffersFromCatalog = serviceMatches.length > 0 && !hasExactCatalogMatch;
   useEffect(() => {
     const query = serviceName.trim();
     if (offline || query.length < 2) {
@@ -2102,10 +2517,6 @@ function ConfirmService({ sub, onResult, offline, initialValue = "", hideInferre
     if (!typed) return;
     const normalize = (value) => value.toLocaleLowerCase().replace(/[^0-9a-z가-힣]/g, "");
     const exact = serviceMatches.find((item) => normalize(item.service) === normalize(typed));
-    if (serviceMatches.length && !exact) {
-      setError("비슷한 이름의 정식 서비스가 있어요. 아래 후보 중 하나를 선택해 주세요.");
-      return;
-    }
     confirm(exact?.service ?? typed);
   }
 
@@ -2131,7 +2542,7 @@ function ConfirmService({ sub, onResult, offline, initialValue = "", hideInferre
       )}
       {serviceMatches.length > 0 && (
         <>
-          <span className="candidate-label">입력한 이름과 비슷해요 · 정식 서비스 선택</span>
+          <span className="candidate-label">입력한 이름과 비슷해요 · 정식 서비스를 고르면 해지 링크가 연결돼요</span>
           <div className="candidate-list">
             {serviceMatches.slice(0, 3).map((candidate) => (
               <button
@@ -2163,8 +2574,8 @@ function ConfirmService({ sub, onResult, offline, initialValue = "", hideInferre
           }}
           maxLength={100}
         />
-        <button className="candidate-button manual-service-submit" type="submit" disabled={saving || searchingMatches || mustChooseCatalogMatch || !serviceName.trim()}>
-          {saving ? "저장 중…" : searchingMatches ? "찾는 중…" : mustChooseCatalogMatch ? "후보 선택" : "직접 저장"}
+        <button className="candidate-button manual-service-submit" type="submit" disabled={saving || searchingMatches || !serviceName.trim()}>
+          {saving ? "저장 중…" : searchingMatches ? "찾는 중…" : typedDiffersFromCatalog ? `그래도 '${serviceName.trim()}'로 저장` : "직접 저장"}
         </button>
       </form>
       {!candidates.length && !serviceMatches.length && !searchingMatches && serviceName.trim().length >= 2 && (

@@ -26,6 +26,7 @@ FORMATS = {
         "date": "거래일자",
         "merchant": "내용",
         "amount": "금액",
+        "pay_type": "구분",  # 카드결제 | 계좌이체 | 자동이체. 계좌번호가 아니라 결제 유형이라 저장해도 된다
     },
 }
 IMAGE_TYPES = {
@@ -36,6 +37,11 @@ IMAGE_TYPES = {
     ".heic": "image/heic",
 }
 REQUIRED_FIELDS = ("date", "merchant", "amount")
+# 해외 결제의 원래 금액·통화. 명세서에 있으면 읽고, 없어도 된다 (어느 형식이든 같은 머리글을 찾는다)
+FOREIGN_AMOUNT_HEADERS = ("외화금액", "해외이용금액", "외화 금액", "현지금액")
+FOREIGN_CURRENCY_HEADERS = ("통화", "통화코드", "현지통화")
+CURRENCY_SYMBOLS = {"$": "USD", "US$": "USD", "€": "EUR", "£": "GBP", "¥": "JPY", "￥": "JPY"}
+CURRENCY_CODES = {"USD", "EUR", "GBP", "JPY", "CNY", "AUD", "CAD", "SGD", "HKD"}
 
 
 class UnsupportedFormat(Exception):
@@ -50,6 +56,43 @@ class Transaction:
     merchant: str
     amount: int
     approval_no: str = ""
+    pay_type: str = ""  # "card" | "transfer" | "" (명세서에 구분 열이 없으면 알 수 없음)
+    foreign_amount: float | None = None  # 해외 결제의 현지 금액 (예: 20.0). 원화 청구액은 amount
+    foreign_currency: str = ""  # 현지 통화 코드 (USD 등)
+
+
+def parse_foreign(amount_text: str, currency_text: str = "") -> tuple[float | None, str]:
+    """"$20.00", "USD 20.00", "20.00"+통화열 등을 (20.0, "USD")로. 읽을 수 없거나 원화면 (None, "")."""
+    text = (amount_text or "").strip().upper().replace(",", "")
+    if not text:
+        return None, ""
+    currency = (currency_text or "").strip().upper()
+    for symbol, code in sorted(CURRENCY_SYMBOLS.items(), key=lambda kv: -len(kv[0])):
+        if symbol in text:
+            currency, text = code, text.replace(symbol, "")
+            break
+    for code in CURRENCY_CODES:
+        if code in text:
+            currency, text = code, text.replace(code, "")
+    text = text.strip()
+    if not re.fullmatch(r"\d+(\.\d+)?", text) or currency not in CURRENCY_CODES:
+        return None, ""
+    value = float(text)
+    return (value, currency) if value > 0 else (None, "")
+
+
+def _row_foreign(row: dict) -> tuple[float | None, str]:
+    amount = next((row[h] for h in FOREIGN_AMOUNT_HEADERS if row.get(h)), "")
+    currency = next((row[h] for h in FOREIGN_CURRENCY_HEADERS if row.get(h)), "")
+    return parse_foreign(amount, currency)
+
+
+def _pay_type(value: str) -> str:
+    if "이체" in value:
+        return "transfer"
+    if "카드" in value:
+        return "card"
+    return ""
 
 
 def parse_statement(filename: str, data: bytes, image_reader=None) -> list[Transaction]:
@@ -73,12 +116,16 @@ def parse_statement(filename: str, data: bytes, image_reader=None) -> list[Trans
         if not any(row.values()):
             continue
         try:
+            foreign_amount, foreign_currency = _row_foreign(row)
             transactions.append(
                 Transaction(
                     date=_parse_date(row[mapping["date"]]),
                     merchant=row[mapping["merchant"]],
                     amount=_parse_amount(row[mapping["amount"]]),
                     approval_no=row.get(mapping.get("approval_no", ""), ""),
+                    pay_type=_pay_type(row.get(mapping.get("pay_type", ""), "")),
+                    foreign_amount=foreign_amount,
+                    foreign_currency=foreign_currency,
                 )
             )
         except ValueError as e:
@@ -101,8 +148,11 @@ def _parse_image(data: bytes, mime_type: str, image_reader) -> list[Transaction]
             amount = _parse_amount(str(row["amount"]))
             if amount <= 0:  # 입금·환불은 지출 분석 대상이 아니다
                 continue
+            foreign_amount, foreign_currency = parse_foreign(str(row.get("foreign_amount") or ""),
+                                                             str(row.get("foreign_currency") or ""))
             transactions.append(Transaction(date=_parse_date(str(row["date"])), merchant=str(row["merchant"]).strip(),
-                                            amount=amount))
+                                            amount=amount, foreign_amount=foreign_amount,
+                                            foreign_currency=foreign_currency))
         except (KeyError, ValueError):
             continue  # 잘못 읽힌 한 줄 때문에 전체를 버리지 않는다
     if not transactions:

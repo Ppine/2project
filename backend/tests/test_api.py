@@ -443,3 +443,68 @@ def test_upload_image_without_gemini_key(client):
     response = upload(client, "capture.png", b"\x89PNG")
     assert response.status_code == 400
     assert "GEMINI_API_KEY" in response.json()["reason"]
+
+
+def test_dashboard_get_never_calls_gemini_and_upload_stores_result(client, monkeypatch):
+    """조회는 저장된 추론만 읽고, 업로드 때 한 번만 Gemini 를 불러 저장한다."""
+    from analysis import llm as llm_mod
+    from ledger.models import InferenceResult
+
+    calls = []
+
+    class Fake(llm_mod.QuotaTracker):
+        def __call__(self, merchant, amount, cycle, dates, fees):
+            calls.append(merchant)
+            return [{"service": "테스트서비스", "confidence": "medium", "reason": "r"}]
+
+    monkeypatch.setattr(llm_mod.GeminiInferer, "from_env", classmethod(lambda cls: Fake()))
+    upload(client, "demo.csv", DEMO_CSV.read_bytes())
+    uploaded_calls = len(calls)
+    assert uploaded_calls == InferenceResult.objects.count()
+
+    client.get("/api/statements/")
+    client.get("/api/statements/")
+    assert len(calls) == uploaded_calls  # 조회로는 늘지 않는다
+
+
+def test_upload_reports_quota_exceeded(client, monkeypatch):
+    from analysis import llm as llm_mod
+
+    class Fake(llm_mod.QuotaTracker):
+        quota_exceeded = True
+
+        def __call__(self, *args):
+            return []
+
+    monkeypatch.setattr(llm_mod.GeminiInferer, "from_env", classmethod(lambda cls: Fake()))
+    res = upload(client, "demo.csv", DEMO_CSV.read_bytes())
+    assert res.json()["llm_quota_exceeded"] is True
+
+
+def test_manual_subscription_api_and_kind_toggle(client):
+    body = {"service": "Netflix", "cycle": "monthly", "next_payment_date": "2026-12-18", "is_trial": True}
+    res = client.post("/api/subscriptions/manual/", body, format="json")
+    assert res.status_code == 201
+    sub = res.json()["subscriptions"][0]
+    assert sub["source"] == "manual" and sub["trial"] is True
+
+    bad = client.post("/api/subscriptions/manual/", {**body, "next_payment_date": "내일"}, format="json")
+    assert bad.status_code == 400
+
+    # 다른 사용자는 볼 수 없다
+    other = APIClient()
+    other.force_login(make_user("bob"))
+    assert other.get("/api/subscriptions/").status_code == 404
+
+    deleted = client.delete(f"/api/subscriptions/manual/?id={sub['manual_id']}")
+    assert deleted.status_code == 200
+    assert client.delete("/api/subscriptions/manual/?id=999999").status_code == 404
+
+
+def test_kind_override_persists(client):
+    upload(client, "demo.csv", DEMO_CSV.read_bytes())
+    res = client.post("/api/subscriptions/kind/", {"merchant": "NETFLIX.COM", "kind": "fixed"}, format="json")
+    assert res.status_code == 200
+    netflix = next(s for s in res.json()["subscriptions"] if s["merchant"] == "NETFLIX.COM")
+    assert netflix["kind"] == "fixed"
+    assert client.post("/api/subscriptions/kind/", {"merchant": "x", "kind": "weird"}, format="json").status_code == 400

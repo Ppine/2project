@@ -139,6 +139,11 @@
 - **구현**: `backend/analysis/llm.py` 에 `ClaudeInferer`·`ClaudeStatementReader` 를 추가하고 `make_inferer()`·`make_statement_reader()` 로 고른다. `.env` 의 `LLM_PROVIDER`(gemini|anthropic), `ANTHROPIC_API_KEY`, `CLAUDE_MODEL`(기본 `claude-opus-5-5`)을 쓴다. 추론 결과 DB 저장(2번)과 한도 안내(1번)는 두 공급자에 똑같이 적용된다. 크레딧 부족도 한도 초과로 안내한다.
 - **아직 안 한 것**: 실제 키로 호출한 검증(테스트는 가짜 클라이언트). 작은 모델(`claude-haiku-5-5`·`claude-sonnet-5-5`)이 정확도를 유지하는지 데모 명세서로 확인. HEIC 이미지는 서버에서 `pillow-heif`로 JPEG 로 바꿔 보낸다(변환 실패 시 건너뜀, 실제 HEIC 변환 테스트 있음). 이미지 개인정보 고지(3번)는 공급자 이름을 따라 바꿔야 함.
 
+### 33. UI 점검 반영 — S
+
+- wikidocs 「UI 개선 프롬프트」 점검표(접근성·반응형·상태)로 실측해 `index.css` 를 고쳤다: 360px 가로 넘침 해소, 터치 대상 44px(터치·780px 이하), 연한 포커스 외곽선을 진한 색으로, 확인 필요 카드의 막대 색. 구독 행 상세와 고정 지출·해지 패널을 부드럽게 열고 닫음(`prefers-reduced-motion` 에서는 끔).
+- **남은 것**: 12px 보조 글씨 키우기, 전체 Tab 순서 점검, 실제 폰 확인.
+
 ## 진행 현황
 
 | # | 항목 | 단계 | 담당 | 상태 |
@@ -166,6 +171,7 @@
 | 21 | 문구 정리 | P0 | Claude | ☑ 요약 카드·하단·사이드바 문구 |
 | 22 | 로그인 검은 줄 | P0 | | ☐ |
 | 31 | Gemini ↔ Claude 선택 | P2 | Claude | ◐ 코드·테스트 완료, 실제 키 검증과 모델 비교는 남음 |
+| 33 | UI 점검 반영 | P2 | Claude | ◐ 넘침·터치·포커스·토글 완료 · 12px 글씨와 실기기 확인은 남음 |
 | 23 | 사이드바·상단 바 | P1 | | ☐ |
 | 24 | 알림 구조 정리 | P1 | | ☐ |
 | 25 | 확인하러 가기 강조 | P1 | | ☐ |

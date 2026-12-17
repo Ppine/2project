@@ -261,7 +261,7 @@ body:has(.alerts-drawer[open]) { overflow: hidden; }
 .subscription-sort:focus-within { outline: none; }
 .subscription-sort select { padding: 8px 28px 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--white); color: var(--navy); font: inherit; cursor: pointer; }
 .subscription-sort select:focus { outline: none; box-shadow: none; border-color: var(--line); }
-.subscription-sort select:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--sage); }
+.subscription-sort select:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: none; }
 @media (max-width: 520px) {
   .subscription-heading-actions { gap: 6px; }
   .subscription-sort { gap: 4px; font-size: 12px; }
@@ -281,7 +281,7 @@ body:has(.alerts-drawer[open]) { overflow: hidden; }
 .service-toggle { width: 100%; padding: 4px; margin: -4px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; }
 .service-toggle:hover { background: #f8edc9; }
 .service-toggle:focus { outline: none; box-shadow: none; }
-.service-toggle:focus-visible { outline: 2px solid var(--sage); outline-offset: 2px; }
+.service-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .chevron { margin-left: auto; color: var(--muted); font-size: 16px; transition: transform .15s ease; }
 .subscription-item.open .chevron { transform: rotate(180deg); }
 .service-mark { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 11px; background: #f8edc9; color: var(--navy); font-size: 17px; font-weight: 800; }
@@ -549,7 +549,7 @@ body:has(.alerts-drawer[open]) { overflow: hidden; }
 .summary-arrow { position: absolute; top: 16px; right: 18px; font-size: 18px; font-weight: 800; opacity: .55; transition: transform .15s ease, opacity .15s ease; }
 .summary-card-link:hover .summary-arrow { opacity: 1; transform: translateX(3px); }
 .scroll-section { scroll-margin-top: 80px; }
-.subscription-item.needs-review { box-shadow: inset 4px 0 0 var(--coral, #f08a6c); background: #fff9f4; }
+.subscription-item.needs-review { box-shadow: inset 4px 0 0 #c4623f; background: #fff9f4; }
 .scroll-section.flash .subscription-panel { animation: review-flash 1.4s ease; }
 @keyframes review-flash { 0%, 60% { box-shadow: 0 0 0 3px #f08a6c88; } 100% { box-shadow: none; } }
 
@@ -559,3 +559,39 @@ body:has(.alerts-drawer[open]) { overflow: hidden; }
 .add-subscription-form .trial-check { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; }
 .add-subscription-form .trial-check input { width: auto; }
 .fixed-panel summary small { display: block; margin-top: 2px; color: var(--muted); font-weight: 500; }
+
+/* UI 점검 반영: 좁은 화면 넘침, 터치 대상 44px, 입력칸 포커스 */
+.add-subscription-form input:focus-visible, .add-subscription-form select:focus-visible,
+.manual-service-form input:focus-visible, .account-password input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+@media (max-width: 520px) {
+  .section-heading { flex-wrap: wrap; align-items: flex-start; }
+  .subscription-heading-actions { flex-wrap: wrap; min-width: 0; max-width: 100%; }
+}
+@media (pointer: coarse), (max-width: 780px) {
+  .icon-button, .topbar .icon-button, .alert-dismiss, .alerts-drawer-close { width: 44px; height: 44px; }
+  .nav-item { min-height: 44px; }
+  .logout-button { min-height: 44px; padding: 0 12px; font-size: 13px; }
+  .ghost-button, .refresh-button, .candidate-button, .subscription-sort select,
+  .manual-service-form button, .manual-service-form input { min-height: 44px; }
+  .service-toggle, .cancel-link, .brand { min-height: 44px; }
+  .profile-link { min-height: 44px; }
+  .replay-onboarding { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; justify-content: center; padding: 0 8px; }
+}
+
+
+/* 구독 행 상세: 높이가 0 → 내용 높이로 부드럽게 열리고 닫힌다. 닫힌 동안은 visibility 로 Tab·읽기 대상에서 뺀다 */
+.detail-collapse { display: grid; grid-template-rows: 0fr; visibility: hidden; opacity: 0;
+  transition: grid-template-rows .28s ease, opacity .22s ease, visibility 0s linear .28s; }
+.detail-collapse-inner { min-height: 0; overflow: hidden; }
+.subscription-item.open .detail-collapse { grid-template-rows: 1fr; visibility: visible; opacity: 1;
+  transition: grid-template-rows .28s ease, opacity .22s ease .04s, visibility 0s; }
+@media (prefers-reduced-motion: reduce) { .detail-collapse, .subscription-item.open .detail-collapse { transition: none; } }
+
+/* 고정 지출·해지한 구독 접이식 패널도 같은 방식으로 (지원하는 브라우저에서만) */
+@supports (interpolate-size: allow-keywords) {
+  .cancelled-panel { interpolate-size: allow-keywords; }
+  .cancelled-panel::details-content { block-size: 0; overflow: hidden; opacity: 0;
+    transition: block-size .28s ease, opacity .22s ease, content-visibility .28s allow-discrete; }
+  .cancelled-panel[open]::details-content { block-size: auto; opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .cancelled-panel::details-content { transition: none; } }

@@ -2176,6 +2176,7 @@ function CancelAction({ cancel }) {
 
 function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, offline }) {
   const [open, setOpen] = useState(false);
+  const [everOpened, setEverOpened] = useState(false); // 한 번 열면 닫을 때도 내용을 남겨 두어 부드럽게 접는다
   const confirmed = sub.confidence === "high";
   const title = sub.service || sub.merchant;
   const lapsed = sub.status === "lapsed";
@@ -2195,7 +2196,10 @@ function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, offl
           type="button"
           className="service-cell service-toggle"
           aria-expanded={open}
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            setEverOpened(true);
+            setOpen((v) => !v);
+          }}
         >
           <ServiceMark name={title} />
           <span className="service-text">
@@ -2225,16 +2229,20 @@ function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, offl
           )}
         </div>
       </div>
-      {open && (
-        <SubscriptionDetail
-          sub={sub}
-          onStatus={onStatus}
-          onKind={onKind}
-          onRemoveManual={onRemoveManual}
-          onConfirmed={onConfirmed}
-          offline={offline}
-        />
-      )}
+      <div className="detail-collapse">
+        <div className="detail-collapse-inner">
+          {everOpened && (
+            <SubscriptionDetail
+              sub={sub}
+              onStatus={onStatus}
+              onKind={onKind}
+              onRemoveManual={onRemoveManual}
+              onConfirmed={onConfirmed}
+              offline={offline}
+            />
+          )}
+        </div>
+      </div>
     </article>
   );
 }

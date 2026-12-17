@@ -9,7 +9,7 @@ from rest_framework.views import APIView
 
 from analysis.clean import clean_merchant, describe_merchant
 from analysis.infer import analyze, explain_charge, match_service_candidates
-from analysis.llm import GeminiInferer, GeminiStatementReader, PersistentInferer, StoredInferer
+from analysis.llm import PersistentInferer, StoredInferer, make_inferer, make_statement_reader
 from analysis.notifications import parse_notification
 from analysis.parsers import UnsupportedFormat, parse_statement
 
@@ -27,7 +27,7 @@ NO_TRANSACTIONS = {"error": "no_transactions", "detail": "아직 수집된 결�
 
 def _engine_inputs(owner, infer: bool = False):
     """infer=True(업로드)일 때만 Gemini 를 부르고 결과를 저장한다. 그 밖에는 저장된 추론 결과만 읽는다."""
-    gemini = GeminiInferer.from_env() if infer else None
+    gemini = make_inferer() if infer else None
     llm = PersistentInferer(gemini) if gemini else StoredInferer()
     return ServiceFee.all_fees(), MerchantAlias.as_dict(owner), llm
 
@@ -77,7 +77,7 @@ class StatementUploadView(DashboardView):
         upload = request.FILES.get("file")
         if not upload:
             return Response({"error": "no_file", "detail": "명세서 파일을 선택해 주세요."}, status.HTTP_400_BAD_REQUEST)
-        reader = GeminiStatementReader.from_env()
+        reader = make_statement_reader()
         try:
             parsed = parse_statement(upload.name, upload.read(), reader)
         except UnsupportedFormat as e:

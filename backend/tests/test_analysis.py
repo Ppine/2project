@@ -467,3 +467,113 @@ def test_new_korean_merchant_names(fees):
     assert (sub["service"], sub["confidence"]) == ("Melon", "high")
     # 멜론은 App Store 요금만 표에 있다. 직접 결제한 구독에 App Store 해지 링크를 주지 않는다
     assert sub["cancel"]["via"] == "app"
+
+
+# --- Claude 공급자 ---
+
+
+def _claude_client(text, stop_reason="end_turn", error=None):
+    from types import SimpleNamespace
+
+    calls = []
+
+    def create(**kwargs):
+        calls.append(kwargs)
+        if error:
+            raise error
+        return SimpleNamespace(stop_reason=stop_reason, content=[SimpleNamespace(type="text", text=text)])
+
+    return SimpleNamespace(messages=SimpleNamespace(create=create)), calls
+
+
+def test_claude_inferer_returns_candidates_and_caches(monkeypatch):
+    import json
+
+    from analysis.llm import ClaudeInferer
+
+    monkeypatch.setattr(ClaudeInferer, "_cache", {})
+    body = json.dumps({"candidates": [{"service": "Disney+", "confidence": "medium", "reason": "r"}] * 4})
+    client, calls = _claude_client(body)
+    inferer = ClaudeInferer(client=client, model="m")
+    assert len(inferer("NICE페이", 9900, "monthly", ["2026-05-26"], [])) == 3  # 최대 3개
+    inferer("NICE페이", 9900, "monthly", ["2026-06-26"], [])  # 결제일이 달라도 캐시
+    assert len(calls) == 1
+    fmt = calls[0]["output_config"]["format"]
+    assert fmt["type"] == "json_schema" and "maxItems" not in json.dumps(fmt["schema"])
+    assert "temperature" not in calls[0] and "thinking" not in calls[0]
+
+
+@pytest.mark.parametrize("stop_reason", ["refusal", "max_tokens"])
+def test_claude_inferer_gives_up_without_caching(stop_reason, monkeypatch):
+    from analysis.llm import ClaudeInferer
+
+    monkeypatch.setattr(ClaudeInferer, "_cache", {})
+    client, calls = _claude_client("{}", stop_reason)
+    assert ClaudeInferer(client=client, model="m")("X", 1000, "monthly", [], []) == []
+
+
+def test_claude_quota_and_credit_errors_are_flagged():
+    from analysis.llm import ClaudeInferer
+
+    class Err(Exception):
+        status_code = 429
+
+    client, _ = _claude_client("", error=Err("rate limited"))
+    inferer = ClaudeInferer(client=client, model="m")
+    assert inferer("X", 1000, "monthly", [], []) == [] and inferer.quota_exceeded is True
+
+    client, _ = _claude_client("", error=Exception("Your credit balance is too low"))
+    inferer = ClaudeInferer(client=client, model="m")
+    inferer("X", 1000, "monthly", [], [])
+    assert inferer.quota_exceeded is True
+
+
+def test_claude_statement_reader_and_unsupported_image():
+    import json
+
+    from analysis.llm import ClaudeStatementReader
+
+    rows = [{"date": "2026-05-01", "merchant": "NETFLIX.COM", "amount": 13500}]
+    client, calls = _claude_client(json.dumps({"transactions": rows}))
+    reader = ClaudeStatementReader(client=client, model="m")
+    assert reader(b"png-bytes", "image/png") == rows
+    assert calls[0]["messages"][0]["content"][0]["type"] == "image"
+    assert reader(b"heic", "image/heic") is None  # 변환할 수 없는 HEIC 는 호출하지 않는다
+    assert reader(b"gif?", "image/tiff") is None  # 지원하지 않는 형식도 호출하지 않는다
+    assert len(calls) == 1
+
+
+def test_claude_statement_reader_converts_heic_to_jpeg():
+    import base64
+    import io
+    import json
+
+    import pillow_heif
+    from PIL import Image
+
+    from analysis.llm import ClaudeStatementReader
+
+    pillow_heif.register_heif_opener()
+    buf = io.BytesIO()
+    Image.new("RGB", (32, 32), "white").save(buf, format="HEIF")
+    rows = [{"date": "2026-05-01", "merchant": "NETFLIX.COM", "amount": 13500}]
+    client, calls = _claude_client(json.dumps({"transactions": rows}))
+    reader = ClaudeStatementReader(client=client, model="m")
+    assert reader(buf.getvalue(), "image/heic") == rows
+    source = calls[0]["messages"][0]["content"][0]["source"]
+    assert source["media_type"] == "image/jpeg"
+    assert base64.b64decode(source["data"])[:2] == b"\xff\xd8"  # JPEG 시그니처
+
+
+def test_provider_selection(monkeypatch):
+    from analysis import llm
+
+    assert llm.provider() == "gemini" and llm.make_inferer() is None  # 키 없음
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
+    assert llm.provider() == "anthropic"  # Claude 키만 있으면 Claude
+    assert isinstance(llm.make_inferer(), llm.ClaudeInferer)
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    assert llm.provider() == "gemini"  # 둘 다 있으면 명시하지 않는 한 Gemini
+    monkeypatch.setenv("LLM_PROVIDER", "anthropic")
+    assert llm.provider() == "anthropic"
+

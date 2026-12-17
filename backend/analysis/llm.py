@@ -1,7 +1,8 @@
-"""규칙·사전으로 출처를 못 찾은 반복 결제를 Gemini 에게 추론시킨다.
+"""규칙·사전으로 출처를 못 찾은 반복 결제를 LLM 에게 추론시킨다.
 
 외부로 보내는 정보는 가맹점명·금액·결제일·주기뿐이다.
-Gemini API 무료 등급(Google AI Studio 에서 발급한 키)으로 동작한다.
+기본은 Gemini API 무료 등급(Google AI Studio 에서 발급한 키)이고, LLM_PROVIDER=anthropic 으로 Claude API 로 바꿀 수 있다.
+둘 다 같은 호출 형태(`make_inferer()`, `make_statement_reader()`)라 나머지 코드는 어느 쪽인지 모른다.
 """
 
 import base64
@@ -75,6 +76,26 @@ STATEMENT_PROMPT = """은행·카드 앱의 거래내역 화면 캡처다. 화�
 - merchant: 가맹점명·받는 사람 표기를 화면 그대로 (번역·보정하지 말 것).
 - amount: 출금·결제는 양수, 입금(+ 표시, 파란 글씨 등)은 음수. 잔액 숫자는 무시한다.
 거래 목록이 아닌 이미지면 transactions 를 빈 배열로 둔다."""
+
+
+def provider() -> str:
+    """사용할 LLM. LLM_PROVIDER 로 고르고, 없으면 Gemini 키가 있으면 gemini, Claude 키만 있으면 anthropic."""
+    chosen = os.environ.get("LLM_PROVIDER", "").strip().lower()
+    if chosen in ("gemini", "anthropic"):
+        return chosen
+    if not _api_key() and os.environ.get("ANTHROPIC_API_KEY"):
+        return "anthropic"
+    return "gemini"
+
+
+def make_inferer():
+    """출처 추론기. 해당 LLM 의 키가 없으면 None — LLM 단계를 건너뛴다."""
+    return ClaudeInferer.from_env() if provider() == "anthropic" else GeminiInferer.from_env()
+
+
+def make_statement_reader():
+    """캡처 이미지 판독기. 키가 없으면 None."""
+    return ClaudeStatementReader.from_env() if provider() == "anthropic" else GeminiStatementReader.from_env()
 
 
 def _api_key() -> str | None:
@@ -222,3 +243,146 @@ class PersistentInferer:
         if candidates:  # 실패(빈 결과)는 저장하지 않아 다음 업로드에서 다시 시도한다
             InferenceResult.store(merchant, amount, cycle, candidates)
         return candidates
+
+
+# --- Claude (Anthropic) ---------------------------------------------------------------------------
+# 기본 모델은 문서의 기본값(claude-opus-5-5). 비용을 줄이려면 .env 의 CLAUDE_MODEL 을 claude-sonnet-5-5 나
+# claude-haiku-5-5 로 바꾼다 (이 작업은 짧은 JSON 추출이라 작은 모델로도 충분한지 샘플로 확인한 뒤 바꾸길 권한다).
+DEFAULT_CLAUDE_MODEL = "claude-opus-5-5"
+CLAUDE_IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif"}
+HEIC_TYPES = {"image/heic", "image/heif"}  # Claude 가 직접 읽지 못해 JPEG 로 바꿔 보낸다
+
+
+def heic_to_jpeg(data: bytes) -> bytes | None:
+    """HEIC/HEIF 를 JPEG 로. 변환은 서버 안에서만 이뤄지고, 실패하면 None."""
+    try:
+        import io
+
+        import pillow_heif
+        from PIL import Image
+
+        pillow_heif.register_heif_opener()
+        with Image.open(io.BytesIO(data)) as image:
+            out = io.BytesIO()
+            image.convert("RGB").save(out, format="JPEG", quality=90)
+            return out.getvalue()
+    except Exception as e:  # noqa: BLE001 — 변환 실패는 '읽지 못함'으로 처리
+        logger.warning("HEIC 변환 실패: %s", e)
+        return None
+
+
+def _claude_model() -> str:
+    return os.environ.get("CLAUDE_MODEL") or DEFAULT_CLAUDE_MODEL
+
+
+def _claude_client(timeout_s: float):
+    import anthropic  # Claude 를 쓸 때만 필요하다 (Gemini 만 쓰면 설치하지 않아도 된다)
+
+    return anthropic.Anthropic(timeout=timeout_s, max_retries=0)
+
+
+def _claude_schema(schema: dict) -> dict:
+    """구조화 출력이 지원하지 않는 maxItems 를 뺀다 (개수는 호출한 쪽에서 자른다)."""
+    cleaned = json.loads(json.dumps(schema))
+    cleaned["properties"] = {
+        k: {kk: vv for kk, vv in v.items() if kk != "maxItems"} for k, v in cleaned["properties"].items()
+    }
+    return cleaned
+
+
+def _is_claude_quota_error(e: Exception) -> bool:
+    """429(속도·사용량 한도)나 크레딧 부족. 화면에는 둘 다 'AI 사용 한도'로 안내한다."""
+    return getattr(e, "status_code", None) == 429 or "credit balance" in str(e).lower()
+
+
+def _claude_json(client, model: str, content, schema: dict, max_tokens: int, task: str, tracker=None) -> dict | None:
+    """JSON 응답을 dict 로. 실패하면 None — 호출한 쪽이 규칙 기반 결과로 계속 진행한다."""
+    try:
+        response = client.messages.create(
+            model=model,
+            max_tokens=max_tokens,
+            output_config={"effort": "low", "format": {"type": "json_schema", "schema": _claude_schema(schema)}},
+            messages=[{"role": "user", "content": content}],
+        )
+    except Exception as e:  # noqa: BLE001 — 한도·타임아웃·네트워크 오류 모두 규칙 기반 결과로 넘어간다
+        logger.warning("Claude %s 실패: %s", task, e)
+        if tracker is not None and _is_claude_quota_error(e):
+            tracker.quota_exceeded = True
+        return None
+    if response.stop_reason in ("refusal", "max_tokens"):
+        logger.warning("Claude %s 중단: %s", task, response.stop_reason)
+        return None
+    text = next((b.text for b in response.content if b.type == "text"), "")
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as e:
+        logger.warning("Claude %s 응답 파싱 실패: %s", task, e)
+        return None
+
+
+class ClaudeInferer(QuotaTracker):
+    """Gemini 추론기와 같은 호출 형태. 같은 반복 결제는 서버가 켜져 있는 동안 한 번만 묻는다 (DB 저장은 PersistentInferer)."""
+
+    _cache: dict[tuple, list[dict]] = {}
+
+    def __init__(self, client=None, model: str | None = None):
+        self.client = client or _claude_client(TIMEOUT_MS / 1000)
+        self.model = model or _claude_model()
+
+    @classmethod
+    def from_env(cls):
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            return None
+        return cls()
+
+    def __call__(self, merchant: str, amount: int, cycle: str, dates: list[str], fees: list) -> list[dict]:
+        key = (self.model, merchant, amount, cycle)
+        if key in self._cache:
+            return self._cache[key]
+        fee_lines = [f"{f.service}/{f.plan}/{f.price}{f.currency}/{f.route or 'web'}" for f in fees]
+        prompt = PROMPT.format(
+            merchant=merchant, amount=amount, cycle=cycle, dates=", ".join(dates), fees="; ".join(fee_lines)
+        )
+        result = _claude_json(self.client, self.model, prompt, SCHEMA, 2000, "출처 추론", self)
+        try:
+            candidates = result["candidates"][:3]
+        except (KeyError, TypeError):
+            return []
+        self._cache[key] = candidates
+        return candidates
+
+
+class ClaudeStatementReader(QuotaTracker):
+    """은행·카드앱 캡처 이미지에서 거래 목록을 읽는다. 이미지 전체가 Anthropic 으로 전송된다."""
+
+    def __init__(self, client=None, model: str | None = None):
+        self.client = client or _claude_client(IMAGE_TIMEOUT_MS / 1000)
+        self.model = model or _claude_model()
+
+    @classmethod
+    def from_env(cls):
+        if not os.environ.get("ANTHROPIC_API_KEY"):
+            return None
+        return cls()
+
+    def __call__(self, data: bytes, mime_type: str) -> list[dict] | None:
+        from datetime import date
+
+        if mime_type in HEIC_TYPES:
+            data = heic_to_jpeg(data)
+            if data is None:
+                return None
+            mime_type = "image/jpeg"
+        if mime_type not in CLAUDE_IMAGE_TYPES:
+            logger.warning("Claude 가 읽지 못하는 이미지 형식: %s", mime_type)
+            return None
+        content = [
+            {"type": "image", "source": {"type": "base64", "media_type": mime_type,
+                                         "data": base64.b64encode(data).decode()}},
+            {"type": "text", "text": STATEMENT_PROMPT.format(today=date.today().isoformat())},
+        ]
+        result = _claude_json(self.client, self.model, content, STATEMENT_SCHEMA, 16000, "캡처 이미지 판독", self)
+        try:
+            return list(result["transactions"])
+        except (KeyError, TypeError):
+            return None

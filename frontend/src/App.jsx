@@ -126,15 +126,16 @@ const addDaysIso = (iso, days) => {
 const daysBetween = (fromIso, toIso) =>
   Math.round((Date.parse(`${toIso}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86400000);
 
+// 비중이 큰 항목부터 진한 색. 가장 연한 색도 흰 카드 위에서 구분되게 한다.
 const SHARE_COLORS = [
-  "#F3F0E5",
-  "#EAE5D6",
-  "#DED6C1",
-  "#CFC4A8",
-  "#BDAE8C",
-  "#A89572",
-  "#927D5E",
+  "#5A4838",
   "#78664E",
+  "#927D5E",
+  "#A89572",
+  "#BDAE8C",
+  "#CFC4A8",
+  "#DED6C1",
+  "#EAE5D6",
 ];
 const hostOf = (url) => {
   try {
@@ -424,6 +425,12 @@ const dateLabel = (value) => {
   return `${date.getMonth() + 1}월 ${date.getDate()}일`;
 };
 const fullDate = (value) => (value ? value.replaceAll("-", ".") : "-");
+// ISO 시각을 사용자 기기 기준 날짜(YYYY.MM.DD)로
+const localDate = (iso) => {
+  const d = new Date(iso);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}`;
+};
 
 // Django 가 내려 준 csrftoken 쿠키. 상태를 바꾸는 요청에는 X-CSRFToken 헤더로 함께 보낸다.
 const csrfToken = () =>
@@ -505,9 +512,15 @@ function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [alertsOpen, setAlertsOpen] = useState(false);
+  // "확인하러 가기"·"확인할 항목"으로 들어온 시각. 이때 막 그려진 출처 확인 줄만 후보 고르기를 펼친다.
+  const [reviewRequestedAt, setReviewRequestedAt] = useState(0);
+  const requestReview = () => setReviewRequestedAt(Date.now());
+  // 확인한 알림 기록. 예전 형식(키 문자열만)도 읽고, 새로 확인한 알림은 내용·확인 시각까지 남겨
+  // 분석 결과에서 알림이 빠져도 알림 페이지의 "해결된 알림"에 계속 보이게 한다.
   const [dismissedAlerts, setDismissedAlerts] = useState(() => {
     try {
-      return JSON.parse(localStorage.getItem("dongguma:dismissed-alerts") || "[]");
+      const saved = JSON.parse(localStorage.getItem("dongguma:dismissed-alerts") || "[]");
+      return saved.map((item) => (typeof item === "string" ? { key: item } : item));
     } catch {
       return [];
     }
@@ -880,9 +893,19 @@ function App() {
   };
   const alertKey = (alert) =>
     [alert.type, alert.merchant, alert.service, alert.amount, alert.date, alert.message].join("|");
-  const alerts = (result?.alerts ?? []).filter((alert) => !dismissedAlerts.includes(alertKey(alert)));
+  const dismissedKeys = new Set(dismissedAlerts.map((item) => item.key));
+  const alerts = (result?.alerts ?? []).filter((alert) => !dismissedKeys.has(alertKey(alert)));
+  const resolvedAlerts = dismissedAlerts
+    .map((item) => ({
+      ...item,
+      alert: item.alert ?? (result?.alerts ?? []).find((alert) => alertKey(alert) === item.key),
+    }))
+    .filter((item) => item.alert)
+    .sort((a, b) => (b.resolvedAt ?? "").localeCompare(a.resolvedAt ?? ""));
   const dismissAlert = (alert) => {
-    const next = [...new Set([...dismissedAlerts, alertKey(alert)])];
+    const key = alertKey(alert);
+    if (dismissedKeys.has(key)) return;
+    const next = [...dismissedAlerts, { key, alert, resolvedAt: new Date().toISOString() }];
     setDismissedAlerts(next);
     try {
       localStorage.setItem("dongguma:dismissed-alerts", JSON.stringify(next));
@@ -900,6 +923,10 @@ function App() {
 
   const goTo = (id) => {
     window.location.hash = id;
+  };
+  const reviewSubscriptions = () => {
+    requestReview();
+    goTo("subscriptions");
   };
   // 터치 화면은 호버로 닫을 수 없으니 이동하면서 닫는다
   const closeSidebarOnTouch = () => {
@@ -1000,11 +1027,6 @@ function App() {
             </div>
           </div>
           <div className="top-actions">
-            {!offlineDemo && (
-              <button className="replay-onboarding" type="button" onClick={resetData}>
-                데이터 초기화
-              </button>
-            )}
             {(onlyDemo || offlineDemo) && (
               <span className="demo-pill">
                 <span className="demo-dot" />
@@ -1099,11 +1121,19 @@ function App() {
           ) : (
             result && (
               <>
-                {showOn("insights") && (
-                  <AlertsSection alerts={alerts} onReview={() => goTo("subscriptions")} onDismiss={dismissAlert} />
+                {page === "overview" && (
+                  <AlertsSection alerts={alerts} onReview={reviewSubscriptions} onDismiss={dismissAlert} />
+                )}
+                {page === "insights" && (
+                  <AlertsPage
+                    alerts={alerts}
+                    resolved={resolvedAlerts}
+                    onReview={reviewSubscriptions}
+                    onDismiss={dismissAlert}
+                  />
                 )}
 
-                {page === "overview" && (
+                {(page === "overview" || page === "analysis") && (
                   <section className="summary-grid" aria-label="구독 요약">
                     <a
                       className="summary-card summary-card-link primary-summary"
@@ -1112,7 +1142,7 @@ function App() {
                       onClick={(e) => scrollToSubscriptions(e)}
                     >
                       <div className="summary-label">
-                        매달 나가는 구독료 <span className="mini-icon">₩</span>
+                        매달 나가는 구독료
                       </div>
                       <strong>{won(result.monthly_total)}</strong>
                       <div className="summary-foot">
@@ -1132,7 +1162,7 @@ function App() {
                       onClick={(e) => scrollToSubscriptions(e)}
                     >
                       <div className="summary-label">
-                        구독 중 <span className="mini-icon blue-icon">◷</span>
+                        구독 중
                       </div>
                       <strong>
                         {current.length}
@@ -1149,10 +1179,13 @@ function App() {
                       className="summary-card summary-card-link coral-summary"
                       href="#subscriptions"
                       aria-label="확인할 구독을 목록 맨 위에서 보기"
-                      onClick={(e) => scrollToSubscriptions(e, true)}
+                      onClick={(e) => {
+                        requestReview();
+                        scrollToSubscriptions(e, true);
+                      }}
                     >
                       <div className="summary-label">
-                        확인할 항목 <span className="mini-icon coral-icon">!</span>
+                        확인할 항목
                       </div>
                       <strong>
                         {needsReview}
@@ -1217,9 +1250,11 @@ function App() {
                       ) : (
                         sortedCurrent.map((sub) => (
                           <Subscription
-                            key={`${sub.merchant}-${sub.amount}`}
+                            // 페이지를 옮기면 새로 그려서, 펼쳐 둔 후보 줄·상세가 접힌 상태로 돌아간다
+                            key={`${page}-${sub.merchant}-${sub.amount}`}
                             sub={sub}
                             offline={offlineDemo}
+                            reviewRequestedAt={reviewRequestedAt}
                             onStatus={setSubscriptionStatus}
                             onKind={setSubscriptionKind}
                             onRemoveManual={removeManualSubscription}
@@ -1339,7 +1374,7 @@ function App() {
         onClose={() => setAlertsOpen(false)}
         onReview={() => {
           setAlertsOpen(false);
-          goTo("subscriptions");
+          reviewSubscriptions();
         }}
       />
     </div>
@@ -1589,6 +1624,53 @@ function AlertsSection({ alerts, onReview, onDismiss }) {
       </div>
       <AlertList alerts={alerts} onReview={onReview} onDismiss={onDismiss} />
     </section>
+  );
+}
+
+// 알림 페이지: 새로 확인할 알림을 위에, 체크해서 닫은 알림을 아래 "해결된 알림"에 모아 둔다.
+function AlertsPage({ alerts, resolved, onReview, onDismiss }) {
+  return (
+    <>
+      <AlertsSection alerts={alerts} onReview={onReview} onDismiss={onDismiss} />
+      <section className="alerts-section resolved-alerts" aria-label="해결된 알림">
+        <div className="section-heading compact">
+          <div>
+            <p className="eyebrow">RESOLVED</p>
+            <h2>해결된 알림</h2>
+          </div>
+          <span className="list-count">{resolved.length}건</span>
+        </div>
+        {resolved.length === 0 ? (
+          <div className="alert-card calm">
+            <span className="alert-icon">✓</span>
+            <div>
+              <b>아직 해결한 알림이 없어요</b>
+              <small>새 알림에서 ✓를 누르면 여기에 기록이 남아요.</small>
+            </div>
+          </div>
+        ) : (
+          <ul className="alert-list">
+            {resolved.map(({ key, alert, resolvedAt }) => {
+              const meta = ALERT_META[alert.type] ?? ALERT_META.needs_review;
+              return (
+                <li className={`alert-card ${meta.tone} resolved`} key={key}>
+                  <span className="alert-icon">{meta.icon}</span>
+                  <div>
+                    <span className="alert-kicker">
+                      {meta.label} · {fullDate(alert.date)}
+                    </span>
+                    <b>{alert.message}</b>
+                  </div>
+                  <span className="resolved-badge">
+                    ✓ 확인함{resolvedAt ? ` · ${localDate(resolvedAt)}` : ""}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+    </>
   );
 }
 
@@ -2190,9 +2272,20 @@ function CancelAction({ cancel }) {
   );
 }
 
-function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, offline }) {
+// 확인하러 가기로 들어온 뒤 화면이 자리 잡고 나서 펼쳐야, 원래 접혀 있던 줄이 열리는 게 보인다
+const REVIEW_OPEN_DELAY_MS = 300;
+
+function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, offline, reviewRequestedAt = 0 }) {
   const [open, setOpen] = useState(false);
   const [everOpened, setEverOpened] = useState(false); // 한 번 열면 닫을 때도 내용을 남겨 두어 부드럽게 접는다
+  const [reviewOpen, setReviewOpen] = useState(false); // 출처 확인 줄: 해지 칸 버튼을 누르면 후보 고르기가 내려온다
+  const needsReview = sub.confidence !== "high";
+  useEffect(() => {
+    // 방금 요청된 경우만: 나중에 메뉴로 내 구독에 다시 와도 저절로 열리지 않게 한다
+    if (!needsReview || !reviewRequestedAt || Date.now() - reviewRequestedAt > 1500) return;
+    const timer = window.setTimeout(() => setReviewOpen(true), REVIEW_OPEN_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [reviewRequestedAt, needsReview]);
   const confirmed = sub.confidence === "high";
   const title = sub.service || sub.merchant;
   const lapsed = sub.status === "lapsed";
@@ -2221,9 +2314,9 @@ function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, offl
           <span className="service-text">
             <b>{title}</b>
           </span>
-          <span className="chevron" aria-hidden="true">
-            ⌄
-          </span>
+          <svg className="chevron" aria-hidden="true" width="10" height="6" viewBox="0 0 10 6">
+            <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
         </button>
         <div className="amount-cell">
           <b>{won(sub.amount)}</b>
@@ -2249,10 +2342,35 @@ function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, offl
           {confirmed ? (
             <CancelAction cancel={sub.cancel} />
           ) : (
-            <ConfirmService sub={sub} offline={offline} onResult={onConfirmed} />
+            <button
+              type="button"
+              className={`cancel-pending${reviewOpen ? " open" : ""}`}
+              aria-expanded={reviewOpen}
+              aria-controls={`review-${sub.merchant}-${sub.amount}`}
+              title="실제 서비스를 고르면 해지 경로를 알려드려요"
+              onClick={() => setReviewOpen((v) => !v)}
+            >
+              서비스 확인 후 해지
+              <svg aria-hidden="true" width="10" height="6" viewBox="0 0 10 6">
+                <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
           )}
         </div>
       </div>
+      {!confirmed && (
+        // 후보 버튼·입력칸이 좁은 해지 칸에서 꺾이지 않게 줄 아래 전체 폭을 쓴다
+        <div
+          className={`review-collapse${reviewOpen ? " open" : ""}`}
+          id={`review-${sub.merchant}-${sub.amount}`}
+        >
+          <div className="review-collapse-inner">
+            <div className="review-strip">
+              <ConfirmService sub={sub} offline={offline} onResult={onConfirmed} />
+            </div>
+          </div>
+        </div>
+      )}
       <div className="detail-collapse">
         <div className="detail-collapse-inner">
           {everOpened && (

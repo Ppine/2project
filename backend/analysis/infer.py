@@ -334,6 +334,8 @@ def analyze(transactions: list[Transaction], fees: list[Fee], aliases=None, llm=
             "cancel": cancel_info(top["service"], sub.merchant.channel, fees, sub.merchant.intermediary)
             if confirmed else None,
             "kind": kind,
+            "foreign": extras.foreign_amount(sub.charges, service if confirmed else None,
+                                             top["plan"] if confirmed else None, sub.cycle, sub.amount, fees),
             "category": extras.category_of(service, fees) if confirmed else None,
             **subscription_status(sub, states or {}, as_of),
             **result,

@@ -577,3 +577,24 @@ def test_provider_selection(monkeypatch):
     monkeypatch.setenv("LLM_PROVIDER", "anthropic")
     assert llm.provider() == "anthropic"
 
+
+def test_parse_foreign_amounts():
+    from analysis.parsers import parse_foreign
+
+    assert parse_foreign("$20.00") == (20.0, "USD")
+    assert parse_foreign("USD 20.00") == (20.0, "USD")
+    assert parse_foreign("1,200", "jpy") == (1200.0, "JPY")
+    assert parse_foreign("20.00", "KRW") == (None, "")  # 원화는 외화가 아니다
+    assert parse_foreign("") == (None, "")
+    assert parse_foreign("abc", "USD") == (None, "")
+
+
+def test_parser_reads_optional_foreign_columns():
+    from analysis.parsers import parse_statement
+
+    csv_text = ("이용일자,가맹점명,이용금액,외화금액,통화\n"
+                "2026-05-01,ANTHROPIC,\"28,650\",20.00,USD\n"
+                "2026-05-02,스타벅스,\"4,500\",,\n").encode()
+    first, second = parse_statement("a.csv", csv_text)
+    assert (first.foreign_amount, first.foreign_currency) == (20.0, "USD")
+    assert (second.foreign_amount, second.foreign_currency) == (None, "")

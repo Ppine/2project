@@ -142,3 +142,32 @@ def trial_alerts(subscriptions: list[dict], today: date) -> list[dict]:
                        "amount": s["amount"], "date": s["next_payment_date"], "days_left": days,
                        "message": message})
     return alerts
+
+
+# 외화 요금 추정: 원화 청구액이 요금표의 달러 요금과 비슷하면 "약 $20"으로 보여 준다.
+# 환율·부가세·카드 수수료 때문에 청구액이 달라지므로 기준 환율에 넉넉한 오차를 둔다. 확실하지 않으면 보여 주지 않는다.
+REFERENCE_KRW_PER_USD = 1400
+FOREIGN_TOLERANCE = 0.2
+
+
+def foreign_amount(charges: list, service: str | None, plan: str | None, cycle: str, amount: int,
+                   fees: list) -> dict | None:
+    """구독 한 줄에 붙일 외화 금액. 명세서에 현지 금액이 있으면 그대로(estimated False),
+    없으면 요금표의 달러 요금제 중 청구액과 가장 가까운 하나를 추정한다(estimated True)."""
+    for tx in reversed(charges):
+        if getattr(tx, "foreign_amount", None):
+            return {"amount": tx.foreign_amount, "currency": tx.foreign_currency, "estimated": False}
+    if not service or plan:  # 서비스를 모르거나, 원화 요금제와 이미 맞아떨어졌으면 추정하지 않는다
+        return None
+    key = normalize_name(service)
+    ranked = []
+    for fee in fees:
+        if fee.currency != "USD" or fee.cycle != cycle or fee.channel is not None or normalize_name(fee.service) != key:
+            continue
+        deviation = abs(amount / (fee.price * REFERENCE_KRW_PER_USD) - 1)
+        if deviation <= FOREIGN_TOLERANCE:
+            ranked.append((deviation, fee))
+    ranked.sort(key=lambda item: item[0])
+    if not ranked or (len(ranked) > 1 and ranked[1][1].price != ranked[0][1].price):
+        return None  # 비슷한 요금제가 둘 이상이면 어느 쪽인지 알 수 없다
+    return {"amount": ranked[0][1].price, "currency": "USD", "estimated": True}

@@ -56,6 +56,9 @@ class Transaction(models.Model):
     amount = models.IntegerField()
     approval_no = models.CharField(max_length=32, blank=True)
     pay_type = models.CharField(max_length=10, blank=True)  # card | transfer | "" (모름)
+    # 해외 결제의 현지 금액 (예: 20.00 USD). 원화 청구액은 amount. 명세서에 없으면 비어 있다
+    foreign_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    foreign_currency = models.CharField(max_length=3, blank=True)
     # 같은 알림을 두 번 보내도 한 건만 저장한다 (앱이 재전송하는 경우)
     notification_id = models.CharField(max_length=255, null=True)
 
@@ -66,11 +69,14 @@ class Transaction(models.Model):
     @classmethod
     def from_parsed(cls, t: ParsedTransaction, **fields) -> "Transaction":
         return cls(date=t.date, merchant=t.merchant, cleaned_merchant=clean_merchant(t.merchant),
-                   amount=t.amount, approval_no=t.approval_no, pay_type=t.pay_type, **fields)
+                   amount=t.amount, approval_no=t.approval_no, pay_type=t.pay_type,
+                   foreign_amount=t.foreign_amount, foreign_currency=t.foreign_currency, **fields)
 
     def to_parsed(self) -> ParsedTransaction:
         return ParsedTransaction(date=self.date, merchant=self.merchant, amount=self.amount,
-                                 approval_no=self.approval_no, pay_type=self.pay_type)
+                                 approval_no=self.approval_no, pay_type=self.pay_type,
+                                 foreign_amount=float(self.foreign_amount) if self.foreign_amount is not None else None,
+                                 foreign_currency=self.foreign_currency)
 
     def dedupe_key(self) -> tuple:
         return (self.date, self.cleaned_merchant, self.amount, self.approval_no)

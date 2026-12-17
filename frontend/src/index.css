@@ -578,6 +578,8 @@ body:has(.alerts-drawer[open]) { overflow: hidden; }
   .replay-onboarding { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; justify-content: center; padding: 0 8px; }
 }
 
+/* 해외 결제 금액 (20$) */
+.amount-cell .foreign-amount { margin-left: 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
 
 /* 구독 행 상세: 높이가 0 → 내용 높이로 부드럽게 열리고 닫힌다. 닫힌 동안은 visibility 로 Tab·읽기 대상에서 뺀다 */
 .detail-collapse { display: grid; grid-template-rows: 0fr; visibility: hidden; opacity: 0;

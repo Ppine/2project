@@ -4,6 +4,14 @@ import demoCsv from "../../data/demo_card_2026.csv?raw";
 const DEMO_FILENAME = "demo_card_2026.csv";
 const CYCLE_LABELS = { monthly: "월", yearly: "연" };
 const won = (n) => `${Number(n ?? 0).toLocaleString("ko-KR")}원`;
+const CURRENCY_MARKS = { USD: "$", EUR: "€", GBP: "£", JPY: "¥" };
+// 해외 결제는 원화 청구액 옆에 현지 금액을 (20$)처럼 붙인다. 요금표로 짐작한 값이면 "약"을 붙인다.
+function foreignLabel(foreign) {
+  if (!foreign?.amount) return null;
+  const mark = CURRENCY_MARKS[foreign.currency];
+  const value = Number(foreign.amount).toLocaleString("ko-KR", { maximumFractionDigits: 2 });
+  return `(${foreign.estimated ? "약 " : ""}${mark ? `${value}${mark}` : `${value} ${foreign.currency}`})`;
+}
 
 const LOCAL_SERVICES = [
   {
@@ -376,6 +384,14 @@ function makeLocalDemo(csv) {
       first_charge_date: addDaysIso(monthly(9), -60), evidence: ["Apple 결제 — 같은 서비스를 Google·토스로도 결제"],
       cancel: { via: "app_store", url: "https://apps.apple.com/account/subscriptions", host: "apps.apple.com",
         verified: true, steps: "iPhone 설정 > 내 이름 > 구독에서 해지" },
+    }),
+    localEntry({
+      service: "Claude", merchant: "ANTHROPIC", amount: 28650, category: "AI", charge_count: 4,
+      foreign: { amount: 20, currency: "USD", estimated: false },
+      last_charge_date: monthly(12), next_payment_date: addDaysIso(monthly(12), 30),
+      first_charge_date: addDaysIso(monthly(12), -90), evidence: ["매월 해외 결제 (20$)"],
+      cancel: { via: "web", url: "https://support.anthropic.com/en/articles/8325617-how-do-i-cancel-my-paid-claude-subscription",
+        host: "support.anthropic.com", verified: true, steps: "설정 > 결제에서 구독 취소" },
     }),
     localEntry({
       service: "Duolingo", amount: 12900, category: "교육", trial: true, source: "manual", manual_id: "local-trial",
@@ -2211,6 +2227,14 @@ function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, offl
         </button>
         <div className="amount-cell">
           <b>{won(sub.amount)}</b>
+          {foreignLabel(sub.foreign) && (
+            <small
+              className="foreign-amount"
+              title={sub.foreign.estimated ? "요금표의 달러 요금으로 짐작한 값이에요. 실제 청구액은 환율·세금에 따라 달라요" : "명세서에 적힌 해외 결제 금액"}
+            >
+              {foreignLabel(sub.foreign)}
+            </small>
+          )}
         </div>
         <div className="date-cell">
           <b>{sub.source === "manual" ? `${dateLabel(sub.next_payment_date)} 결제 예정` : dateLabel(sub.last_charge_date)}</b>

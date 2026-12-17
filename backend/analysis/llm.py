@@ -62,6 +62,8 @@ STATEMENT_SCHEMA = {
                     "date": {"type": "string", "description": "YYYY-MM-DD"},
                     "merchant": {"type": "string"},
                     "amount": {"type": "integer", "description": "원 단위. 출금·결제는 양수, 입금은 음수"},
+                    "foreign_amount": {"type": "number", "description": "해외 결제면 화면에 보이는 현지 금액(예: 20.00). 아니면 생략"},
+                    "foreign_currency": {"type": "string", "description": "현지 통화 코드(USD, EUR, JPY 등). 아니면 생략"},
                 },
                 "required": ["date", "merchant", "amount"],
                 "additionalProperties": False,
@@ -75,6 +77,7 @@ STATEMENT_PROMPT = """은행·카드 앱의 거래내역 화면 캡처다. 화�
 - date: YYYY-MM-DD. 화면의 월·연도 머리글로 연도를 정하고, 연도가 안 보이면 {today} 이전의 가장 가까운 날짜로 둔다.
 - merchant: 가맹점명·받는 사람 표기를 화면 그대로 (번역·보정하지 말 것).
 - amount: 출금·결제는 양수, 입금(+ 표시, 파란 글씨 등)은 음수. 잔액 숫자는 무시한다.
+- foreign_amount·foreign_currency: 해외 결제라서 화면에 $20.00, USD 20.00 같은 현지 금액이 함께 보일 때만 채운다. 보이지 않으면 생략하고, 환율로 계산해 넣지 말 것.
 거래 목록이 아닌 이미지면 transactions 를 빈 배열로 둔다."""
 
 

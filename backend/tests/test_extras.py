@@ -19,6 +19,9 @@ def fees():
             route="web", category="OTT"),
         Fee("Spotify", "Premium", 11990, "KRW", "monthly", route="web", category="음악"),
         Fee("Apple Music", "개인", 11000, "KRW", "monthly", route="web", category="음악"),
+        Fee("Claude", "Pro 월 결제", 20, "USD", "monthly", route="web", category="AI"),
+        Fee("Claude", "Max 5x", 100, "USD", "monthly", route="web", category="AI"),
+        Fee("Claude", "Pro 월 결제(iOS 앱)", 33000, "KRW", "monthly", route="app_store", category="AI"),
     ]
 
 
@@ -94,3 +97,33 @@ def test_manual_merges_with_detected_subscription(fees):
     result = analyze(_monthly("NETFLIX.COM", 13500), fees, manual=manual, today=TODAY)
     assert len(result["subscriptions"]) == 1
     assert result["subscriptions"][0]["manual_merged"] is True
+
+
+def _usd_monthly(merchant, amount, foreign=None):
+    return [Transaction(date(2026, m, 5), merchant, amount, "", "card",
+                        foreign_amount=foreign, foreign_currency="USD" if foreign else "")
+            for m in (7, 8, 9, 10)]
+
+
+def test_foreign_amount_from_statement_is_shown_as_is(fees):
+    from analysis.extras import foreign_amount
+
+    txs = _usd_monthly("ANTHROPIC", 28650, foreign=20.0)
+    assert foreign_amount(txs, None, None, "monthly", 28650, fees) == {"amount": 20.0, "currency": "USD", "estimated": False}
+
+
+def test_foreign_amount_estimated_from_usd_fee_table(fees):
+    from analysis.extras import foreign_amount
+
+    # 20달러 요금(Claude Pro)에 부가세·환율이 더해진 청구액
+    assert foreign_amount([], "Claude", None, "monthly", 30800, fees) == {"amount": 20, "currency": "USD", "estimated": True}
+    # 달러 요금제와 거리가 먼 금액, 달러 요금이 없는 서비스, 원화 요금제와 맞은 경우에는 추정하지 않는다
+    assert foreign_amount([], "Claude", None, "monthly", 60000, fees) is None
+    assert foreign_amount([], "Netflix", None, "monthly", 30800, fees) is None
+    assert foreign_amount([], "Claude", "Pro 월 결제(iOS 앱)", "monthly", 33000, fees) is None
+
+
+def test_analyze_adds_foreign_field(fees):
+    result = analyze(_usd_monthly("ANTHROPIC", 28650, foreign=20.0), fees, today=TODAY)
+    assert result["subscriptions"][0]["foreign"] == {"amount": 20.0, "currency": "USD", "estimated": False}
+    assert analyze(_monthly("NETFLIX.COM", 13500, "card"), fees, today=TODAY)["subscriptions"][0]["foreign"] is None

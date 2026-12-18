@@ -49,6 +49,11 @@ class Recurring:
         return self.amount if self.cycle == "monthly" else round(self.amount / 12)
 
     @property
+    def charge_list(self) -> list[dict]:
+        """실제로 결제된 날짜와 금액 (구독료 추이 그래프·결제 내역용, 오래된 순)."""
+        return [{"date": tx.date.isoformat(), "amount": tx.amount} for tx in self.charges]
+
+    @property
     def price_history(self) -> list[dict]:
         history = []
         for tx in self.charges:

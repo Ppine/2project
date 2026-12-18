@@ -57,6 +57,7 @@ def list_subscriptions() -> dict[str, Any]:
 
     각 구독: service, plan, amount(원), cycle(monthly/yearly), monthly_amount,
     next_payment_date, confidence, candidates, evidence, price_history(금액 변동 이력),
+    charges(실제 결제 날짜와 금액, 오래된 순. 기간별 합계는 이것을 더해서 구한다),
     cancel(서비스가 확정된 구독의 해지 관리 화면: via=web/google_play/app_store, url. 미확정이면 null).
     monthly_total 은 모든 구독의 월 환산 합계(원)다.
     """

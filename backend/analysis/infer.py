@@ -331,6 +331,7 @@ def analyze(transactions: list[Transaction], fees: list[Fee], aliases=None, llm=
             "last_charge_date": sub.last_date.isoformat(),
             "charge_count": len(sub.charges),
             "price_history": sub.price_history,
+            "charges": sub.charge_list,
             "cancel": cancel_info(top["service"], sub.merchant.channel, fees, sub.merchant.intermediary)
             if confirmed else None,
             "kind": kind,

@@ -12,6 +12,7 @@
   --navy: var(--ink);
   --navy-deep: var(--ink);
   --muted: #49382cb3;
+  --chevron-down: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2349382c' stroke-opacity='.7' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); /* 선택칸(정렬·결제 주기) 공용 화살표 */
   --line: #49382c20;
   --sidebar: var(--canvas);
   --sidebar-ink: var(--ink);
@@ -262,9 +263,8 @@ body:has(.alerts-drawer[open]) { overflow: hidden; }
 .subscription-heading-actions { display: flex; align-items: center; gap: 10px; }
 .subscription-sort { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 13px; font-weight: 700; white-space: nowrap; }
 .subscription-sort:focus-within { outline: none; }
-.subscription-sort select { appearance: none; -webkit-appearance: none; padding: 8px 34px 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--white) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2349382c' stroke-opacity='.7' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 12px center / 10px 6px; color: var(--navy); font: inherit; cursor: pointer; }
-.subscription-sort select:focus { outline: none; box-shadow: none; border-color: var(--line); }
-.subscription-sort select:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: none; }
+.subscription-sort select { appearance: none; -webkit-appearance: none; padding: 8px 34px 8px 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--white) var(--chevron-down) no-repeat right 12px center / 10px 6px; color: var(--navy); font: inherit; cursor: pointer; }
+.subscription-sort select:focus { outline: none; box-shadow: none; border-color: #a89572; }
 @media (max-width: 520px) {
   .subscription-heading-actions { gap: 6px; }
   .subscription-sort { gap: 4px; font-size: 12px; }
@@ -354,6 +354,7 @@ body:has(.alerts-drawer[open]) { overflow: hidden; }
 .service-edit-panel > p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
 .service-edit-panel .candidate-wrap { max-width: none; }
 .detail-action-buttons { display: flex; flex: none; flex-wrap: wrap; gap: 8px; }
+.detail-action-buttons .ghost-button:hover { border-color: transparent; }
 .no-action { color: var(--muted); font-size: 13px; }
 .error-text { display: block; margin-top: 3px; color: var(--danger); font-size: 12px; }
 
@@ -598,12 +599,17 @@ body:has(.alerts-drawer[open]) { overflow: hidden; }
 .add-subscription-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: end; margin-bottom: 12px; padding: 16px; border-radius: 12px; background: var(--white); }
 .add-subscription-form label { display: grid; gap: 4px; color: var(--muted); font-size: 13px; font-weight: 700; }
 .add-subscription-form input, .add-subscription-form select { padding: 8px 10px; border: 1px solid #f8edc9; border-radius: 8px; font: inherit; color: var(--navy); background: var(--white); }
+.add-subscription-form select { appearance: none; -webkit-appearance: none; padding-right: 34px; background: var(--white) var(--chevron-down) no-repeat right 12px center / 10px 6px; cursor: pointer; }
+/* 칸 종류마다 기본 높이가 달라 제목 줄이 어긋나지 않게 높이를 맞춘다 */
+.add-subscription-form select, .add-subscription-form input:not([type="checkbox"]) { box-sizing: border-box; height: 40px; }
 .add-subscription-form .trial-check { display: flex; align-items: center; gap: 8px; grid-column: 1 / -1; }
 .add-subscription-form .trial-check input { width: auto; }
 .fixed-panel summary small { display: block; margin-top: 2px; color: var(--muted); font-weight: 500; }
 
 /* UI 점검 반영: 좁은 화면 넘침, 터치 대상 44px, 입력칸 포커스 */
-.add-subscription-form input:focus-visible, .add-subscription-form select:focus-visible,
+/* 직접 추가 폼: 클릭할 때마다 굵은 테두리가 생기지 않게, 칸의 테두리 색만 진해진다 (체크박스는 키보드로 왔을 때만 외곽선) */
+.add-subscription-form input:not([type="checkbox"]):focus, .add-subscription-form select:focus { outline: none; border-color: #a89572; }
+.add-subscription-form input[type="checkbox"]:focus-visible,
 .manual-service-form input:focus-visible, .account-password input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 @media (max-width: 520px) {
   .section-heading { flex-wrap: wrap; align-items: flex-start; }

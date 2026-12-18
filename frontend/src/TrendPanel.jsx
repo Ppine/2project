@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { fullDate, won } from "./format.js";
 import { buildTrend, niceTicks, sliceTrend } from "./trend.js";
 
@@ -181,6 +181,22 @@ function Headline({ points, selected }) {
   );
 }
 
+// 높이까지 부드럽게 펼치고 접는다. <details> 는 한 번에 열려서 쓰지 않는다
+function Fold({ label, defaultOpen = false, children }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const id = useId();
+  return (
+    <div className={`trend-details${open ? " open" : ""}`}>
+      <button type="button" className="trend-fold" aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
+        {label}
+      </button>
+      <div className="trend-collapse" id={id}>
+        <div className="trend-collapse-inner">{children}</div>
+      </div>
+    </div>
+  );
+}
+
 function ServiceFacts({ sub, active, action }) {
   const total = sub.charges.reduce((sum, c) => sum + c.amount, 0);
   const yearly = sub.cycle === "yearly" ? sub.amount : sub.amount * 12;
@@ -207,8 +223,7 @@ function ServiceFacts({ sub, active, action }) {
         )}
       </dl>
       <div className="trend-actions">{action}</div>
-      <details className="trend-details" open>
-        <summary>결제 내역 {sub.charges.length}건</summary>
+      <Fold label={`결제 내역 ${sub.charges.length}건`} defaultOpen>
         <ol className="trend-charges">
           {[...sub.charges].reverse().map((c, i, list) => {
             const before = list[i + 1];
@@ -221,7 +236,7 @@ function ServiceFacts({ sub, active, action }) {
             );
           })}
         </ol>
-      </details>
+      </Fold>
     </div>
   );
 }
@@ -317,8 +332,7 @@ export default function TrendPanel({ subscriptions, periodStart, asOf, continues
       {selected ? (
         <ServiceFacts sub={selected.sub} active={continues(selected.sub)} action={renderAction(selected.sub)} />
       ) : (
-        <details className="trend-details">
-          <summary>월별 금액 표로 보기</summary>
+        <Fold label="월별 금액 표로 보기">
           <ol className="trend-charges">
             {[...points].reverse().map((p) => (
               <li key={p.month}>
@@ -327,7 +341,7 @@ export default function TrendPanel({ subscriptions, periodStart, asOf, continues
               </li>
             ))}
           </ol>
-        </details>
+        </Fold>
       )}
       <p className="trend-note">
         명세서에 찍힌 결제 기준이에요. 연간 결제는 12개월로 나눠 넣었어요.

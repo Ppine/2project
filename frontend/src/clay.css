@@ -35,6 +35,10 @@
   --clay-dark-button-shadow-hover: 0 14px 26px -5px rgba(69, 53, 42, .44), inset 0 2px 5px rgba(255, 255, 255, .34), inset 0 -4px 7px rgba(0, 0, 0, .2);
   --clay-dark-button-shadow-active: 0 1px 2px rgba(69, 53, 42, .3), inset 0 5px 10px rgba(0, 0, 0, .4), inset 0 -1px 2px rgba(255, 255, 255, .1);
 
+  /* 떠오른 알약: 구독 목록의 서비스 칸 호버, 사이드바 메뉴 */
+  --clay-pill: linear-gradient(180deg, #fffdf8 0%, #f8f0e2 100%);
+  --clay-pill-shadow: 0 6px 14px -4px rgba(82, 64, 51, .14), 0 2px 0 rgba(226, 214, 194, .55), inset 0 2px 4px rgba(255, 255, 255, .95), inset 0 -2px 4px rgba(82, 64, 51, .05);
+
   /* 눌러 놓은 면: 입력칸, 값 칸, 선택 홈 */
   --clay-well: inset 0 2px 5px rgba(82, 64, 51, .12), inset 0 -1px 2px rgba(255, 255, 255, .9);
 
@@ -193,8 +197,12 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
   box-shadow: inset 0 1px 2px rgba(255, 255, 255, .8), inset 0 -2px 3px rgba(82, 64, 51, .07);
 }
 .list-count { border-radius: 12px; background: var(--highlight); }
-.nav-item { border-radius: 14px; }
-.nav-item.active { background: var(--clay-mustard); box-shadow: var(--clay-button-shadow); }
+.nav-item { border-radius: 16px; transition: box-shadow .16s ease; }
+@media (hover: hover) { .nav-item:hover { background: var(--clay-pill); box-shadow: var(--clay-pill-shadow); } }
+.nav-item.active {
+  background: linear-gradient(180deg, #fffae8 0%, #fbecbb 100%);
+  box-shadow: 0 6px 14px -4px rgba(82, 64, 51, .14), 0 2px 0 rgba(232, 208, 140, .6), inset 0 2px 4px rgba(255, 255, 255, .95), inset 0 -2px 4px rgba(138, 114, 78, .07);
+}
 .demo-dot { background: var(--sprout); }
 .icon-button i { background: var(--plum); }
 .service-mark { border-radius: 13px; box-shadow: 0 4px 8px -3px rgba(82, 64, 51, .2), inset 0 1px 2px rgba(255, 255, 255, .8); }
@@ -209,13 +217,16 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
 .alert-icon:has(.icon-image), .statement-icon:has(.icon-image), .source-icon:has(.icon-image) { border: 0; background: none; box-shadow: none; }
 .icon-image { filter: drop-shadow(0 3px 4px rgba(82, 64, 51, .18)); }
 
-/* ── 도넛 차트 ── 말풍선(.share-tip)까지 그림자가 번지지 않게 그림에만 건다 */
+/* ── 원형 차트 ── 말풍선(.share-tip)까지 그림자가 번지지 않게 그림에만 건다 */
 .share-pie svg { overflow: visible; filter: drop-shadow(0 12px 20px rgba(82, 64, 51, .14)); }
-.share-slice { stroke: var(--white); stroke-width: 3; stroke-linejoin: round; transform-origin: 50% 50%; transform-box: view-box; transition: transform .18s ease, opacity .18s ease, filter .18s ease; }
-.share-slice.whole { stroke: none; }
+.share-slice { transform-origin: 50% 50%; transform-box: view-box; transition: transform .18s ease, opacity .18s ease, filter .18s ease; }
+.share-gap { fill: none; stroke: #f6f1e8; stroke-width: 3; stroke-linejoin: round; }
+.share-slice.whole .share-gap { stroke: none; }
+.share-edge { fill: none; stroke-width: 4; }
+.share-edge.dark { stroke: rgba(43, 31, 22, .34); }
+.share-edge.light { stroke: rgba(255, 255, 255, .34); }
 .share-slice.active { filter: brightness(1.06); transform: scale(1.045); }
 .share-slice.dimmed { opacity: .5; }
-.share-hole { border-radius: 50%; background: linear-gradient(180deg, #f3ecdf, #fffdf8); box-shadow: inset 0 5px 10px rgba(82, 64, 51, .16), inset 0 -2px 4px rgba(255, 255, 255, .9); }
 
 /* 목록: 색 구슬, 떠오르는 줄, 비율 칩. 구슬 색은 App.jsx 가 background-color 로 준다 */
 .share-legend i { border-radius: 50%; background-image: radial-gradient(circle at 38% 26%, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0) 46%); box-shadow: 0 2px 4px rgba(82, 64, 51, .18), inset 0 1px 2px rgba(255, 255, 255, .6); }
@@ -245,8 +256,8 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
   z-index: -1;
   width: min(100% + 4px, var(--service-text) + 90px);
   border-radius: 16px;
-  background: linear-gradient(180deg, #fffdf8 0%, #f8f0e2 100%);
-  box-shadow: 0 6px 14px -4px rgba(82, 64, 51, .14), 0 2px 0 rgba(226, 214, 194, .55), inset 0 2px 4px rgba(255, 255, 255, .95), inset 0 -2px 4px rgba(82, 64, 51, .05);
+  background: var(--clay-pill);
+  box-shadow: var(--clay-pill-shadow);
   opacity: 0;
   transition: opacity .16s ease;
 }
@@ -282,12 +293,12 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
 /* 달라진 이유: 줄이 떠올라도 li 가 자리를 지켜 가장자리에서 떨리지 않는다 */
 .trend-changes button { border-radius: 14px; background: #fbf6ea; box-shadow: 0 1px 3px rgba(82, 64, 51, .07), inset 0 1px 2px #ffffff; transition: transform .18s ease, background-color .18s ease, box-shadow .18s ease; }
 .trend-changes strong { border-radius: 999px; background: #5240330d; box-shadow: var(--clay-well); }
-.trend-details summary { border-radius: 14px; background-color: #fdfaf4; background-image: var(--clay-light); box-shadow: var(--clay-button-shadow); transition: transform .16s ease, box-shadow .16s ease; }
+.trend-fold { border-radius: 14px; background-color: #fdfaf4; background-image: var(--clay-light); box-shadow: var(--clay-button-shadow); transition: transform .16s ease, box-shadow .16s ease; }
 @media (hover: hover) {
   .trend-changes li:hover button { background: #fdf3da; box-shadow: var(--clay-button-shadow-hover); transform: translateY(-2px); }
-  .trend-details summary:hover { background-image: var(--clay-mint); box-shadow: var(--clay-button-shadow-hover); transform: translateY(-2px); }
+  .trend-fold:hover { background-image: var(--clay-mint); box-shadow: var(--clay-button-shadow-hover); transform: translateY(-2px); }
 }
-.trend-changes li button:active, .trend-details summary:active { box-shadow: var(--clay-button-shadow-active); transform: translateY(1px); }
+.trend-changes li button:active, .trend-fold:active { box-shadow: var(--clay-button-shadow-active); transform: translateY(1px); }
 
 /* ── 사이드바 ── 떠 있을 때만 둥글고, 고정하면 index.css 의 평평한 모양 그대로 */
 @media (min-width: 781px) {
@@ -298,5 +309,5 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
 
 @media (prefers-reduced-motion: reduce) {
   .refresh-button, .ghost-button, .candidate-button, .cancel-link, .logout-button, .connect-button, .error-panel button,
-  .icon-button:not(.menu-button), .alert-dismiss, .summary-card-link, .summary-arrow i, .share-slice, .share-legend button, .trend-changes button, .trend-details summary, .service-toggle, .primary-button, .upload-button.primary-button > span { transition: none; transform: none !important; }
+  .icon-button:not(.menu-button), .alert-dismiss, .summary-card-link, .summary-arrow i, .share-slice, .share-legend button, .trend-changes button, .trend-fold, .service-toggle, .primary-button, .upload-button.primary-button > span { transition: none; transform: none !important; }
 }

@@ -153,14 +153,14 @@ const daysBetween = (fromIso, toIso) =>
 
 // 비중이 큰 항목부터 진한 색. 가장 연한 색도 흰 카드 위에서 구분되게 한다.
 const SHARE_COLORS = [
-  "#5A4838",
-  "#78664E",
-  "#927D5E",
-  "#A89572",
-  "#BDAE8C",
-  "#CFC4A8",
-  "#DED6C1",
-  "#EAE5D6",
+  "#544639",
+  "#6A5949",
+  "#837261",
+  "#9D8C7A",
+  "#B5A794",
+  "#CDC2B3",
+  "#DBD1C3",
+  "#E8E0D4",
 ];
 const hostOf = (url) => {
   try {
@@ -1989,25 +1989,19 @@ function shareItems(subscriptions) {
   ];
 }
 
-const DONUT_SIZE = 220;
-const DONUT_CENTER = DONUT_SIZE / 2;
-const DONUT_OUTER = DONUT_CENTER - 2;
-const DONUT_INNER = 64; // 가운데 구멍 반지름. clay.css 의 .share-hole 크기와 맞춘다
+const PIE_SIZE = 220;
+const PIE_CENTER = PIE_SIZE / 2;
+const PIE_RADIUS = PIE_CENTER - 2;
 
-function donutSlicePath(from, to) {
-  // 조각이 하나뿐이면 시작과 끝이 겹쳐 호가 그려지지 않으므로 아주 조금 남긴다
-  const end = Math.min(to, from + 0.99999);
-  const point = (ratio, radius) => {
+function pieSlicePath(from, to) {
+  const point = (ratio) => {
     const angle = 2 * Math.PI * ratio - Math.PI / 2; // 12시 방향에서 시계 방향으로
-    return `${DONUT_CENTER + radius * Math.cos(angle)} ${DONUT_CENTER + radius * Math.sin(angle)}`;
+    return `${PIE_CENTER + PIE_RADIUS * Math.cos(angle)} ${PIE_CENTER + PIE_RADIUS * Math.sin(angle)}`;
   };
-  const large = end - from > 0.5 ? 1 : 0;
-  return [
-    `M ${point(from, DONUT_OUTER)}`,
-    `A ${DONUT_OUTER} ${DONUT_OUTER} 0 ${large} 1 ${point(end, DONUT_OUTER)}`,
-    `L ${point(end, DONUT_INNER)}`,
-    `A ${DONUT_INNER} ${DONUT_INNER} 0 ${large} 0 ${point(from, DONUT_INNER)} Z`,
-  ].join(" ");
+  const arc = (large, end) => `A ${PIE_RADIUS} ${PIE_RADIUS} 0 ${large} 1 ${point(end)}`;
+  // 조각이 하나뿐이면 시작과 끝이 겹쳐 호가 그려지지 않으므로 반원 둘로 그린다
+  if (to - from > 0.9999) return `M ${point(0)} ${arc(0, 0.5)} ${arc(0, 1)} Z`;
+  return `M ${PIE_CENTER} ${PIE_CENTER} L ${point(from)} ${arc(to - from > 0.5 ? 1 : 0, to)} Z`;
 }
 
 function ShareAnalysis({ subscriptions, total, onSelect }) {
@@ -2036,7 +2030,7 @@ function ShareAnalysis({ subscriptions, total, onSelect }) {
       <div className="share-chart">
         <div className="share-pie">
           <svg
-            viewBox={`0 0 ${DONUT_SIZE} ${DONUT_SIZE}`}
+            viewBox={`0 0 ${PIE_SIZE} ${PIE_SIZE}`}
             role="img"
             aria-label={`서비스별 구독료 비중: ${slices.map((s) => `${s.name} ${s.share}%`).join(", ")}`}
             onPointerMove={(e) => {
@@ -2045,37 +2039,46 @@ function ShareAnalysis({ subscriptions, total, onSelect }) {
             }}
           >
             <defs>
-              {/* 고리 단면: 가운데가 밝고 안팎 가장자리가 어두워 볼록해 보인다 */}
-              <radialGradient id="donut-relief" gradientUnits="userSpaceOnUse" cx={DONUT_CENTER} cy={DONUT_CENTER} r={DONUT_OUTER}>
-                <stop offset={DONUT_INNER / DONUT_OUTER} stopColor="#45352a" stopOpacity=".2" />
-                <stop offset=".7" stopColor="#fff" stopOpacity=".06" />
-                <stop offset=".81" stopColor="#fff" stopOpacity=".24" />
-                <stop offset=".91" stopColor="#fff" stopOpacity=".04" />
-                <stop offset="1" stopColor="#45352a" stopOpacity=".2" />
-              </radialGradient>
+              <linearGradient id="share-light" x1=".2" y1="0" x2=".7" y2="1">
+                <stop offset="0" stopColor="#fff" stopOpacity=".1" />
+                <stop offset="1" stopColor="#2b1f16" stopOpacity=".08" />
+              </linearGradient>
+              <filter id="share-soft" x="-20%" y="-20%" width="140%" height="140%">
+                <feGaussianBlur stdDeviation="1.6" />
+              </filter>
+              {slices.map((slice, i) => (
+                <clipPath key={slice.key} id={`share-clip-${i}`}>
+                  <path d={pieSlicePath(slice.from, slice.to)} />
+                </clipPath>
+              ))}
             </defs>
-            {slices.map((slice) => (
-              <g key={slice.key} className={`share-slice${slices.length === 1 ? " whole" : ""}${focusClass(slice.key)}`}>
-                <path d={donutSlicePath(slice.from, slice.to)} fill={slice.color} />
-                <path d={donutSlicePath(slice.from, slice.to)} fill="url(#donut-relief)" />
-              </g>
-            ))}
+            {/* 조각마다 왼쪽 위 모서리는 밝게, 오른쪽 아래 모서리는 어둡게 해서 도톰한 점토 판처럼 보인다 */}
+            {slices.map((slice, i) => {
+              const d = pieSlicePath(slice.from, slice.to);
+              return (
+                <g key={slice.key} className={`share-slice${slices.length === 1 ? " whole" : ""}${focusClass(slice.key)}`}>
+                  <g clipPath={`url(#share-clip-${i})`}>
+                    <path d={d} fill={slice.color} />
+                    <path d={d} fill="url(#share-light)" />
+                    <path className="share-edge dark" d={d} transform="translate(-1.5 -2)" filter="url(#share-soft)" />
+                    <path className="share-edge light" d={d} transform="translate(1.5 2)" filter="url(#share-soft)" />
+                  </g>
+                  <path className="share-gap" d={d} />
+                </g>
+              );
+            })}
             {/* 마우스는 커지지 않는 투명 조각이 받는다. 보이는 조각이 받으면 가장자리에서 커졌다 작아졌다 떨린다 */}
             {slices.map((slice) => (
               <path
                 key={slice.key}
                 className="share-hit"
-                d={donutSlicePath(slice.from, slice.to)}
+                d={pieSlicePath(slice.from, slice.to)}
                 onPointerEnter={() => setActive(slice.key)}
                 onPointerLeave={() => setActive(null)}
                 onClick={() => select(slice.key)}
               />
             ))}
           </svg>
-          <div className="share-hole">
-            <b>{won(total)}</b>
-            <small>월 합계</small>
-          </div>
           {activeItem && tip && (
             <div className="share-tip" style={{ left: tip.x, top: tip.y }}>
               <b>{activeItem.name}</b>

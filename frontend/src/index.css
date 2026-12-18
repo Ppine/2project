@@ -269,9 +269,6 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 .share-pie { position: relative; width: 220px; height: 220px; }
 .share-pie svg { display: block; width: 100%; height: 100%; }
 .share-hit { fill: transparent; cursor: pointer; }
-.share-hole { position: absolute; inset: 0; display: grid; place-content: center; width: 124px; height: 124px; margin: auto; text-align: center; pointer-events: none; }
-.share-hole b { color: var(--navy); font-size: 19px; letter-spacing: -.02em; line-height: 1.3; }
-.share-hole small { color: var(--muted); font-size: 13px; }
 .share-tip { position: absolute; z-index: 2; display: grid; gap: 1px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); box-shadow: 0 6px 18px #49382c22; color: var(--ink); font-size: 13px; white-space: nowrap; pointer-events: none; transform: translate(12px, -110%); }
 .share-tip b { color: var(--navy); }
 .share-legend { display: grid; gap: 2px; margin: 0 -10px 0 0; padding: 0; list-style: none; }
@@ -321,11 +318,16 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 .trend-actions .ghost-button, .trend-actions .cancel-link { display: inline-flex; align-items: center; justify-content: center; min-width: 136px; min-height: 40px; padding: 0 12px; font-size: 14px; }
 .trend-actions .cancel-wrap { width: auto; }
 .trend-details { margin-top: 16px; }
-.trend-details summary { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; font-size: 13px; font-weight: 700; cursor: pointer; list-style: none; user-select: none; }
-.trend-details summary::-webkit-details-marker { display: none; }
-.trend-details summary::after { content: ""; width: 10px; height: 6px; background: var(--chevron-down) no-repeat center; }
-.trend-details[open] summary::after { transform: rotate(180deg); }
-.trend-details[open] summary { margin-bottom: 8px; }
+.trend-fold { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border: 0; color: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.trend-fold::after { content: ""; width: 10px; height: 6px; background: var(--chevron-down) no-repeat center; transition: transform .36s cubic-bezier(.4, 0, .2, 1); }
+.trend-details.open .trend-fold::after { transform: rotate(180deg); }
+/* 높이는 0fr → 1fr 로, 내용은 위에서 살짝 내려오며 나타난다. 접힌 동안은 visibility 로 읽기·포커스를 막는다 */
+.trend-collapse { display: grid; grid-template-rows: 0fr; visibility: hidden; transition: grid-template-rows .36s cubic-bezier(.4, 0, .2, 1), visibility 0s linear .36s; }
+.trend-collapse-inner { min-height: 0; overflow: hidden; }
+.trend-collapse .trend-charges { padding-top: 10px; opacity: 0; transform: translateY(-10px); transition: opacity .24s ease, transform .36s cubic-bezier(.4, 0, .2, 1); }
+.trend-details.open .trend-collapse { grid-template-rows: 1fr; visibility: visible; transition: grid-template-rows .36s cubic-bezier(.4, 0, .2, 1), visibility 0s; }
+.trend-details.open .trend-charges { opacity: 1; transform: none; transition: opacity .3s ease .03s, transform .36s cubic-bezier(.4, 0, .2, 1); }
+@media (prefers-reduced-motion: reduce) { .trend-fold::after, .trend-details .trend-collapse, .trend-details .trend-charges { transition: none !important; } }
 .trend-charges { display: grid; margin: 0; padding: 0; list-style: none; }
 .trend-charges li { display: grid; grid-template-columns: 1fr auto 84px; gap: 10px; padding: 7px 0; border-top: 1px solid #49382c12; font-size: 14px; font-variant-numeric: tabular-nums; }
 .trend-charges li span { color: var(--muted); }
@@ -567,7 +569,7 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
   .trend-ranges button { min-height: 38px; }
   .trend-changes button { grid-template-columns: 74px minmax(0, 1fr) auto; gap: 6px; min-height: 46px; padding: 5px 6px 5px 12px; }
   .trend-changes strong { min-width: 78px; padding: 3px 7px; }
-  .trend-details summary { min-height: 44px; }
+  .trend-fold { min-height: 44px; }
   .trend-headline strong { font-size: 18px; }
   .table-head { display: none; }
   .subscription-row { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px; padding: 14px; }

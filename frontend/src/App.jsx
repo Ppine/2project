@@ -732,6 +732,11 @@ function App() {
     }
     if (failed.length) setError(failed.join(" / "));
     setLoading(false);
+    return Boolean(last); // 하나라도 올라갔는지 (온보딩에서 대시보드로 넘어갈지 정한다)
+  }
+
+  async function uploadFromOnboarding(files) {
+    if (await uploadStatements(files)) setScreen("dashboard");
   }
 
   async function deleteStatement(statement) {
@@ -939,6 +944,8 @@ function App() {
         connecting={connecting}
         step={connectStep}
         onConnect={connectDemo}
+        onUpload={uploadFromOnboarding}
+        uploading={loading}
         username={user?.username}
         onLogout={logout}
         error={error}
@@ -2190,7 +2197,7 @@ const CONNECT_STEPS = [
   "서비스와 다음 결제일을 정리하고 있어요",
 ];
 
-function Onboarding({ connecting, step, onConnect, username, onLogout, error }) {
+function Onboarding({ connecting, step, onConnect, onUpload, uploading, username, onLogout, error }) {
   return (
     <main className="onboarding-shell">
       <BrandHeader>
@@ -2254,13 +2261,19 @@ function Onboarding({ connecting, step, onConnect, username, onLogout, error }) 
               데모 데이터 연동하기 <span>→</span>
             </button>
           )}
+          {!connecting && (
+            <div className="onboarding-upload">
+              <span>또는 내 카드 명세서로 바로 시작</span>
+              <UploadButton loading={uploading} onFiles={onUpload} />
+            </div>
+          )}
           {error && (
             <p className="auth-error" role="alert">
               {error}
             </p>
           )}
           <p className="onboarding-privacy">
-            <span>⌑</span> 실제 금융 계정 연결 없이 가상 데이터로 먼저 둘러볼 수 있어요.
+            <span>⌑</span> 실제 금융 계정 연결 없이 가상 데이터로 먼저 둘러보거나, 내 명세서 파일(CSV·캡처)을 바로 올릴 수 있어요.
           </p>
         </div>
         <div className="onboarding-art-wrap">

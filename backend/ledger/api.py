@@ -362,3 +362,22 @@ class ExplainChargeView(APIView):
             return Response(NO_TRANSACTIONS, status.HTTP_404_NOT_FOUND)
         fees, aliases, llm = _engine_inputs(owner)
         return Response(explain_charge(merchant, amount, Transaction.all_parsed(owner), fees, aliases, llm))
+
+
+_SERVER_STARTED = datetime.now()
+
+
+class VersionView(APIView):
+    """임시 확인용: 지금 떠 있는 서버가 어떤 코드를 불러왔는지 화면 맨 아래에 보여 준다. 로그인 없이 읽을 수 있고 개인정보는 없다."""
+
+    permission_classes = []
+    authentication_classes = []
+
+    def get(self, request):
+        import os
+        from analysis import parsers
+        return Response({
+            "server_started": _SERVER_STARTED.strftime("%m-%d %H:%M:%S"),
+            "parsers_saved": datetime.fromtimestamp(os.path.getmtime(parsers.__file__)).strftime("%m-%d %H:%M:%S"),
+            "formats": list(parsers.FORMATS),
+        })

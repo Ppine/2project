@@ -151,6 +151,23 @@ class SubscriptionStateView(DashboardView):
                              "detail": "merchant, status(active|cancelled) 와 amount(정수, 선택)가 필요합니다."},
                             status.HTTP_400_BAD_REQUEST)
 
+        manual_id = request.data.get("manual_id")
+        if manual_id is not None:
+            if not str(manual_id).isdigit():
+                return Response({"error": "bad_request", "detail": "manual_id 는 숫자여야 합니다."},
+                                status.HTTP_400_BAD_REQUEST)
+            manual = ManualSubscription.objects.filter(owner=request.user, id=int(manual_id)).first()
+            if not manual:
+                return Response({"error": "not_found", "detail": "구독을 찾지 못했습니다."},
+                                status.HTTP_404_NOT_FOUND)
+            key = f"__MANUAL_SUBSCRIPTION_ID__{manual.pk}"
+            if state == SubscriptionState.ACTIVE:
+                SubscriptionState.objects.filter(owner=request.user, cleaned_merchant=key, amount=None).delete()
+            else:
+                SubscriptionState.objects.update_or_create(owner=request.user, cleaned_merchant=key, amount=None,
+                                                           defaults={"status": state})
+            return Response(_analysis(request.user))
+
         info = describe_merchant(merchant)
         # 직접 결제 가맹점은 요금이 바뀌어도 같은 구독이라 금액 없이 저장한다.
         key_amount = amount if info.intermediary else None
@@ -234,6 +251,8 @@ class ManualSubscriptionView(DashboardView):
         deleted, _ = rows.delete()
         if manual_id is not None and not deleted:
             return Response({"error": "not_found", "detail": "구독을 찾지 못했습니다."}, status.HTTP_404_NOT_FOUND)
+        if manual_id is not None:
+            SubscriptionState.objects.filter(owner=owner, cleaned_merchant=f"__MANUAL_SUBSCRIPTION_ID__{manual_id}").delete()
         return Response({"deleted": deleted, **(_analysis(owner) if _has_transactions(owner) else {})})
 
 

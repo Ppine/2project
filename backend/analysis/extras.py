@@ -81,6 +81,9 @@ def merge_manual(detected: list[dict], manual_subs: list[dict]) -> list[dict]:
     seen = {normalize_name(s["service"]): s for s in detected if s["confidence"] == "high"}
     kept = []
     for m in manual_subs:
+        if m["status"] == "cancelled":
+            kept.append(m)
+            continue
         twin = seen.get(normalize_name(m["service"]))
         if twin is not None:
             twin["manual_merged"] = True
@@ -128,7 +131,7 @@ def duplicate_alerts(subscriptions: list[dict]) -> list[dict]:
 def trial_alerts(subscriptions: list[dict], today: date) -> list[dict]:
     alerts = []
     for s in subscriptions:
-        if not s.get("trial"):
+        if not s.get("trial") or s["status"] == "cancelled":
             continue
         due = date.fromisoformat(s["next_payment_date"])
         days = (due - today).days

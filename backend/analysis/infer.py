@@ -340,7 +340,13 @@ def analyze(transactions: list[Transaction], fees: list[Fee], aliases=None, llm=
             **subscription_status(sub, states or {}, as_of),
             **result,
         })
-    subscriptions.extend(extras.merge_manual(subscriptions, extras.manual_entries(manual or [], fees, today)))
+    manual_subs = extras.manual_entries(manual or [], fees, today)
+    for entry in manual_subs:
+        state = (states or {}).get(f"__MANUAL_SUBSCRIPTION_ID__{entry['manual_id']}")
+        if state and state[0] == "cancelled":
+            entry["status"] = "cancelled"
+            entry["status_changed_on"] = state[1].isoformat()
+    subscriptions.extend(extras.merge_manual(subscriptions, manual_subs))
     subscriptions.sort(key=lambda s: s["next_payment_date"])
 
     # 구독 합계에는 고정 지출과 무료 체험(아직 내지 않음)을 넣지 않는다

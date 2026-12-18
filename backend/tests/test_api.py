@@ -501,6 +501,27 @@ def test_manual_subscription_api_and_kind_toggle(client):
     assert client.delete("/api/subscriptions/manual/?id=999999").status_code == 404
 
 
+def test_manual_cancellation_persists_and_can_be_undone(client):
+    from datetime import date, timedelta
+
+    body = {"service": "Netflix", "amount": 13500, "cycle": "monthly",
+            "next_payment_date": (date.today() + timedelta(days=1)).isoformat(), "is_trial": True}
+    sub = client.post("/api/subscriptions/manual/", body, format="json").json()["subscriptions"][0]
+    state = {"merchant": sub["merchant"], "amount": sub["amount"], "manual_id": sub["manual_id"],
+             "status": "cancelled"}
+    result = client.post("/api/subscriptions/state/", state, format="json").json()
+    assert result["subscriptions"][0]["status"] == "cancelled"
+    assert not any(a["type"] == "trial_ending" for a in result["alerts"])
+    assert client.get("/api/subscriptions/").json()["subscriptions"][0]["status"] == "cancelled"
+
+    other = APIClient()
+    other.force_login(make_user("other_manual_owner"))
+    assert other.post("/api/subscriptions/state/", state, format="json").status_code == 404
+    restored = client.post("/api/subscriptions/state/", {**state, "status": "active"}, format="json").json()
+    assert restored["subscriptions"][0]["status"] == "active"
+    assert any(a["type"] == "trial_ending" for a in restored["alerts"])
+
+
 def test_kind_override_persists(client):
     upload(client, "demo.csv", DEMO_CSV.read_bytes())
     res = client.post("/api/subscriptions/kind/", {"merchant": "NETFLIX.COM", "kind": "fixed"}, format="json")

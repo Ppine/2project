@@ -106,14 +106,26 @@ const NAV_ITEMS = [
   { id: "statements", icon: "▤", label: "가져온 명세서" },
 ];
 
+// 3D 아이콘 이미지 (public/icons). 옆에 항상 글자 설명이 있어 alt 는 비운다
+function IconImage({ name }) {
+  return <img className="icon-image" src={`/icons/${name}.webp`} alt="" />;
+}
+
+// 프로필 이미지는 아이디로 정한다. 같은 사람은 어느 기기에서나 같은 돈구마가 나온다
+const PROFILE_COUNT = 5;
+function ProfileImage({ username }) {
+  const sum = [...(username ?? "")].reduce((hash, ch) => (hash * 31 + ch.codePointAt(0)) >>> 0, 7);
+  return <img src={`/profiles/${(sum % PROFILE_COUNT) + 1}.webp`} alt="" />;
+}
+
 const ALERT_META = {
   recharged_after_cancel: { icon: "!", label: "해지 후 결제", tone: "danger" },
-  price_change: { icon: "↗", label: "금액 변경", tone: "warn" },
+  price_change: { icon: <IconImage name="increase" />, label: "금액 변경", tone: "warn" },
   lapsed: { icon: "?", label: "결제 확인 안 됨", tone: "muted" },
   needs_review: { icon: "✦", label: "출처 확인", tone: "info" },
   trial_ending: { icon: "⏰", label: "무료 체험 결제 예정", tone: "danger" },
   duplicate_service: { icon: "⧉", label: "중복 결제", tone: "warn" },
-  duplicate_category: { icon: "≈", label: "비슷한 구독", tone: "info" },
+  duplicate_category: { icon: <IconImage name="similar" />, label: "비슷한 구독", tone: "info" },
 };
 // 대시보드에 요약할 때 앞에 올 순서(급한 것부터)
 const ALERT_PRIORITY = [
@@ -1034,7 +1046,7 @@ function App() {
       >
         <a className="brand" href={`#${PAGE_IDS[0]}`} aria-label="돈구마 대시보드로">
           <span className="brand-mark">
-            <img className="brand-logo-image" src="/dongguma-profile.png" alt="" />
+            <img className="brand-logo-image" src="/dongguma-logo.png" alt="" />
           </span>
           <span>돈구마</span>
         </a>
@@ -1073,7 +1085,7 @@ function App() {
               onClick={closeSidebarOnTouch}
             >
               <span className="avatar avatar-mascot">
-                <img src="/dongguma-profile.png" alt="" />
+                <ProfileImage username={user?.username} />
               </span>
               <span className="profile-name">
                 <b>{user?.username}</b>
@@ -1136,7 +1148,7 @@ function App() {
                 <div className="mascot-stage">
                   <img
                     className="mascot-image"
-                    src="/dongguma-mascot-2d.png"
+                    src="/dongguma-mascot-3d.webp"
                     alt="돈구마가 호미로 땅을 파서 동전과 지폐를 발견하고 기뻐하는 모습"
                   />
                 </div>
@@ -1511,7 +1523,7 @@ function AccountPage({ user, offline, statements, onReset, onLogout }) {
 
       <article className="account-card account-profile">
         <span className="avatar avatar-mascot account-avatar">
-          <img src="/dongguma-profile.png" alt="" />
+          <ProfileImage username={user?.username} />
         </span>
         <div className="account-profile-text">
           <b>{user?.username}</b>
@@ -1703,7 +1715,7 @@ function CardIssuerGuide() {
   return (
     <details className="issuer-guide">
       <summary className="refresh-button">
-        <span>▤</span> 명세서 받으러 가기
+        <IconImage name="document" /> 명세서 받으러 가기
       </summary>
       <div className="issuer-menu">
         <p>
@@ -1772,7 +1784,7 @@ function AlertsPage({ alerts, resolved, onReview, onDismiss }) {
         </div>
         {resolved.length === 0 ? (
           <div className="alert-card calm">
-            <span className="alert-icon">✓</span>
+            <span className="alert-icon"><IconImage name="check" /></span>
             <div>
               <b>아직 해결한 알림이 없어요</b>
               <small>새 알림에서 ✓를 누르면 여기에 기록이 남아요.</small>
@@ -1808,7 +1820,7 @@ function AlertList({ alerts, onReview, onDismiss }) {
   if (alerts.length === 0)
     return (
       <div className="alert-card calm">
-        <span className="alert-icon">✓</span>
+        <span className="alert-icon"><IconImage name="check" /></span>
         <div>
           <b>새로 알릴 내용이 없어요</b>
           <small>금액 변경이나 놓친 결제가 생기면 여기에 먼저 알려드릴게요.</small>
@@ -2051,7 +2063,7 @@ function StatementsSection({ statements, offline, loading, onDelete, onFiles, on
         ) : (
           statements.map((s) => (
             <div className="statement-row" key={s.id}>
-              <span className="statement-icon">▤</span>
+              <span className="statement-icon"><IconImage name="document" /></span>
               <div className="service-text">
                 <b>{s.filename}</b>
                 <small>
@@ -2115,7 +2127,7 @@ function Onboarding({ connecting, step, onConnect, username, onLogout, error }) 
             찾아드려요.
           </p>
           <div className="connect-source-card">
-            <div className="source-icon">▤</div>
+            <div className="source-icon"><IconImage name="document" /></div>
             <div className="source-copy">
               <b>데모 카드 명세서</b>
               <span>돈구마가 준비한 가상 결제 데이터</span>
@@ -2167,7 +2179,7 @@ function Onboarding({ connecting, step, onConnect, username, onLogout, error }) 
           <div className="onboarding-art-halo" />
           <img
             className="onboarding-mascot"
-            src="/dongguma-mascot-2d.png"
+            src="/dongguma-mascot-3d.webp"
             alt="돈구마가 호미로 땅을 파서 금화와 지폐를 발견한 모습"
           />
           <div className="onboarding-art-caption">
@@ -2203,7 +2215,7 @@ function BrandHeader({ children }) {
     <header className="onboarding-header">
       <span className="onboarding-brand">
         <span className="onboarding-brand-mark">
-          <img src="/dongguma-profile.png" alt="" />
+          <img src="/dongguma-logo.png" alt="" />
         </span>
         돈구마
       </span>
@@ -2322,7 +2334,7 @@ function AuthScreen({ onAuthenticated }) {
           <div className="onboarding-art-halo" />
           <img
             className="onboarding-mascot"
-            src="/dongguma-mascot-2d.png"
+            src="/dongguma-mascot-3d.webp"
             alt="돈구마가 호미로 땅을 파서 금화와 지폐를 발견한 모습"
           />
         </div>

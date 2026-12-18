@@ -159,6 +159,14 @@
 
 - **근거**: `tests/test_analysis.py::test_cancel_info_by_payment_channel` 가 Netflix 해지 주소를 `help.netflix.com/en/node/407` 로 기대하지만 구독료 표는 `www.netflix.com/account/membership/cancel` 이다. `cd backend && ../.venv/bin/python -m pytest` 로 재현. 맞는 주소를 정하고 테스트나 표를 고친다.
 
+### 36. 3D 돈구마 이미지 적용 — S
+
+- 기본 프로필: 5종(`frontend/public/profiles/`) 중 하나를 아이디로 정해 자동으로 준다(`App.jsx` `ProfileImage`). 같은 아이디는 항상 같은 그림이다.
+- 메인 화면·로그인·시작 화면: 땅 파는 돈구마(`dongguma-mascot-3d.webp`).
+- 아이콘: 확인 완료, 명세서, 비슷한 구독, 금액 변경(`frontend/public/icons/`, `IconImage`).
+- 로고·파비콘: 메인 그림 원본 정방형(`dongguma-logo.png`).
+- 남음: 나머지 알림 아이콘 5종(해지 후 결제, 결제 확인 안 됨, 출처 확인, 무료 체험, 중복 결제)은 글자 기호 그대로.
+
 ## 진행 현황
 
 | # | 항목 | 단계 | 담당 | 상태 |
@@ -198,3 +206,4 @@
 | 30 | 탐지 정확도(취소·외화·결제일) | P2 | | ☐ |
 | 34 | 구독료 추이·서비스별 보기 | P1 | Claude | ◐ 추이 그래프, 달라진 이유, 구독 클릭 시 서비스별 보기 완료 · 누적 금액 순위는 남음 |
 | 35 | 해지 주소 테스트 실패 | P2 | | ☐ |
+| 36 | 3D 돈구마 이미지 | P2 | Claude | ◐ 프로필 5종·메인 그림·아이콘 4종·로고 적용 · 나머지 알림 아이콘은 남음 |

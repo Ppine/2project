@@ -3,6 +3,7 @@ from django.urls import path
 from . import accounts, api
 
 urlpatterns = [
+    path("version/", api.VersionView.as_view()),
     path("auth/me/", accounts.MeView.as_view()),
     path("auth/signup/", accounts.SignupView.as_view()),
     path("auth/login/", accounts.LoginView.as_view()),

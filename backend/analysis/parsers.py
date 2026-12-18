@@ -28,7 +28,15 @@ FORMATS = {
         "amount": "금액",
         "pay_type": "구분",  # 카드결제 | 계좌이체 | 자동이체. 계좌번호가 아니라 결제 유형이라 저장해도 된다
     },
+    # 현대카드 이용내역: 제목·안내 줄이 위에 있고 머리글은 몇 줄 아래에 있다. 카드번호 열은 읽지 않는다
+    "hyundai_card": {
+        "date": "이용일",
+        "merchant": "가맹점명",
+        "amount": "이용금액",
+    },
 }
+SUMMARY_LABELS = ("합계", "총계", "소계")  # 날짜 칸에 이 글자가 있으면 합계 행 (공백은 무시: "합 계")
+HEADER_SEARCH_LINES = 20  # 카드사 파일은 머리글 위에 제목·안내 줄이 있어서, 앞쪽 이 줄 수 안에서 머리글을 찾는다
 IMAGE_TYPES = {
     ".png": "image/png",
     ".jpg": "image/jpeg",
@@ -104,7 +112,10 @@ def parse_statement(filename: str, data: bytes, image_reader=None) -> list[Trans
         raise UnsupportedFormat("csv 또는 이미지(png·jpg) 파일만 지원합니다")
 
     text = _decode(data)
+    header_index = _find_header_line(text)
     reader = csv.DictReader(io.StringIO(text))
+    for _ in range(header_index):  # 머리글 위의 제목·안내 줄은 건너뛴다
+        next(reader.reader)
     headers = [h.strip() for h in (reader.fieldnames or [])]
     mapping = _detect_format(headers)
 
@@ -115,6 +126,8 @@ def parse_statement(filename: str, data: bytes, image_reader=None) -> list[Trans
         row = {(k or "").strip(): (v or "").strip() for k, v in row.items()}
         if not any(row.values()):
             continue
+        if re.sub(r"\s", "", row.get(mapping["date"], "")) in SUMMARY_LABELS:
+            break  # 카드사 파일 끝의 합계 행: 이 줄부터는 거래가 아니다
         try:
             foreign_amount, foreign_currency = _row_foreign(row)
             transactions.append(
@@ -169,11 +182,22 @@ def _decode(data: bytes) -> str:
     raise UnsupportedFormat("인코딩을 읽을 수 없습니다")
 
 
+def _find_header_line(text: str) -> int:
+    """필수 컬럼이 모두 있는 첫 줄의 위치(0부터). 앞쪽 HEADER_SEARCH_LINES 줄에 없으면 0 (기존처럼 첫 줄)."""
+    for index, cells in enumerate(csv.reader(io.StringIO(text))):
+        if index >= HEADER_SEARCH_LINES:
+            break
+        stripped = [c.strip() for c in cells]
+        if any(all(mapping[f] in stripped for f in REQUIRED_FIELDS) for mapping in FORMATS.values()):
+            return index
+    return 0
+
+
 def _detect_format(headers: list[str]) -> dict:
     for mapping in FORMATS.values():
         if all(mapping[field] in headers for field in REQUIRED_FIELDS):
             return mapping
-    raise UnsupportedFormat("필수 컬럼(이용일자·가맹점명·이용금액 또는 거래일자·내용·금액)이 없습니다")
+    raise UnsupportedFormat("필수 컬럼(이용일자·가맹점명·이용금액, 이용일·가맹점명·이용금액 또는 거래일자·내용·금액)이 없습니다")
 
 
 def _parse_date(value: str) -> date:

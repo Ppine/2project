@@ -2344,42 +2344,54 @@ function AuthScreen({ onAuthenticated }) {
 }
 
 // 서비스명(또는 확인 전 가맹점 표기) -> public/logos/<파일>.png
-// 로고는 각 서비스 공식 사이트의 아이콘을 받아 저장해 두었다. 화면을 열 때 외부 서버로 요청하지 않는다.
+// 3d/ 는 직접 만든 3D 타일(모서리까지 그림에 있음)이고, 나머지 로고는 각 서비스 공식 사이트의 아이콘을 받아 저장해 두었다. 화면을 열 때 외부 서버로 요청하지 않는다.
 // 위에서부터 먼저 맞는 항목을 쓰므로 구체적인 이름(YouTube Music)을 일반적인 이름(YouTube)보다 위에 둔다.
 const SERVICE_LOGOS = [
   [/youtube\s*music/i, "youtube-music"],
-  [/youtube/i, "youtube"],
-  [/netflix/i, "netflix"],
-  [/spotify/i, "spotify"],
-  [/icloud/i, "icloud"],
+  [/youtube/i, "3d/youtube"],
+  [/netflix/i, "3d/netflix"],
+  [/spotify/i, "3d/spotify"],
+  [/icloud/i, "3d/icloud"],
   [/apple\s*music/i, "apple-music"],
   [/apple\s*tv/i, "apple-tv"],
-  [/naver|네이버/i, "naver"],
-  [/coupang|쿠팡/i, "coupang"],
-  [/disney|디즈니/i, "disney-plus"],
-  [/canva/i, "canva"],
+  [/naver|네이버/i, "3d/naver"],
+  [/coupang|쿠팡/i, "3d/coupang"],
+  [/disney|디즈니/i, "3d/disney-plus"],
+  [/canva/i, "3d/canva"],
   [/capcut/i, "capcut"],
-  [/chatgpt|openai/i, "chatgpt"],
-  [/claude|anthropic/i, "claude"],
+  [/chatgpt|openai|챗\s*(gpt|지피티)/i, "3d/chatgpt"],
+  [/claude|anthropic|클로드/i, "3d/claude"],
   [/adobe/i, "adobe"],
   [/microsoft|office/i, "microsoft-365"],
-  [/duolingo/i, "duolingo"],
+  [/duolingo|듀오링고/i, "3d/duolingo"],
   [/perplexity/i, "perplexity"],
   [/kakao|카카오/i, "kakao"],
-  [/tving|티빙/i, "tving"],
-  [/wavve|웨이브/i, "wavve"],
-  [/watcha|왓챠/i, "watcha"],
+  [/tving|티빙/i, "3d/tving"],
+  [/wavve|웨이브/i, "3d/wavve"],
+  [/watcha|왓챠/i, "3d/watcha"],
   [/gemini|google\s*ai/i, "gemini"],
   [/grok/i, "grok"],
-  [/baemin|배민|배달의민족/i, "baemin"],
+  [/baemin|배민|배달의민족/i, "3d/baemin"],
   [/class101/i, "class101"],
   [/ebs/i, "ebs"],
-  [/speak/i, "speak"],
-  [/millie|밀리/i, "millie"],
-  // 통신비 자동이체 (T world 아이콘)
-  [/\bskt\b|sk\s*텔레콤|sk\s*telecom/i, "skt"],
+  [/speak/i, "3d/speak"],
+  [/millie|(^|[^패])밀리/i, "3d/millie"],
+  [/melon|멜론/i, "3d/melon"],
+  [/(^|[^a-z])flo(?![a-z])|^플로(?![가-힣])/i, "3d/flo"],
+  [/notion|노션/i, "3d/notion"],
+  [/kurly|컬리/i, "3d/kurly"],
+  // 명세서에 지점명이 붙어 나오는 매장 (예: GS25 서울대점)
+  [/starbucks|스타벅스/i, "3d/starbucks"],
+  [/gs\s*25|지에스\s*25/i, "3d/gs25"],
+  [/^(cu|씨유)(?![a-z가-힣])/i, "3d/cu"],
+  [/daiso|다이소/i, "3d/daiso"],
+  [/olive\s*young|올리브\s*영/i, "3d/olive-young"],
+  // 통신비 자동이체. KT 는 SKT·KTX·KT&G 와 섞이지 않게 앞뒤 글자를 본다
+  [/\bskt\b|sk\s*텔레콤|sk\s*telecom/i, "3d/skt"],
+  [/(^|[^a-z])kt(?![a-z&])|케이티/i, "3d/kt"],
+  [/lg\s*u\s*(\+|plus|플러스)|(^|[^a-z])u\+|유플러스/i, "3d/uplus"],
   // 서비스를 확인하기 전 앱마켓 묶음 표기
-  [/^apple\.com\/bill/i, "app-store"],
+  [/^apple/i, "3d/apple"],
   [/^google/i, "google-play"],
 ];
 
@@ -2388,7 +2400,7 @@ function ServiceMark({ name }) {
   const logo = SERVICE_LOGOS.find(([pattern]) => pattern.test(name || ""))?.[1];
   if (logo && failed !== logo)
     return (
-      <span className="service-mark has-logo">
+      <span className={`service-mark has-logo${logo.startsWith("3d/") ? " is-3d" : ""}`}>
         <img src={`/logos/${logo}.png`} alt="" onError={() => setFailed(logo)} />
       </span>
     );

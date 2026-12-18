@@ -44,6 +44,25 @@ def test_parser_reads_cp949():
     assert parse_statement("a.csv", data) == [Transaction(date(2026, 5, 1), "토스페이먼츠", 14900)]
 
 
+def test_parser_reads_card_file_with_preamble_and_summary_row():
+    # 현대카드 이용내역 형태: 제목·안내 줄 → 머리글 → 거래 → 합계 줄. 카드번호 열은 읽지 않는다
+    lines = [
+        "가상카드 이용내역,,,,",
+        ",,,,",
+        "이용 내역,,,,",
+        "이용일,카드번호,가맹점명,승인금액,이용금액",
+        "2026.01.02,1234-****-****-5678,가상마트,\"12,000\",\"12,000\"",
+        "2026.01.05,1234-****-****-5678,가상마트,\"-12,000\",\"-12,000\"",
+        "합 계,,,\"0\",\"0\"",
+        ",,,,",
+    ]
+    result = parse_statement("card.CSV", "\n".join(lines).encode("cp949"))
+    assert result == [
+        Transaction(date(2026, 1, 2), "가상마트", 12000),
+        Transaction(date(2026, 1, 5), "가상마트", -12000),
+    ]
+
+
 # --- 가맹점 정제 ---
 
 

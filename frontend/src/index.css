@@ -197,7 +197,7 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 .account-facts dd { margin: 2px 0 0; color: var(--navy); font-size: 14px; font-weight: 700; }
 .account-password.auth-card { width: 100%; background: var(--white); box-shadow: none; }
 .account-password h3 { margin: 0; }
-.account-password label:focus-within { outline: none; }
+.account-password label:focus-within, .add-subscription-form label:focus-within, .manual-service-form label:focus-within { outline: none; }
 .account-password .ghost-button { justify-self: start; }
 .account-success { margin: 0; padding: 10px 12px; border-radius: 9px; background: #e5e9d9; color: #49382cb3; font-size: 14px; font-weight: 700; }
 body:has(.alerts-drawer[open]) { overflow: hidden; }

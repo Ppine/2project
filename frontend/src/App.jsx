@@ -1554,7 +1554,7 @@ function AccountPage({ user, offline, statements, onReset, onLogout }) {
           <article className="account-card">
             <h3>데이터 초기화</h3>
             <p>이 계정의 명세서, 확인한 서비스, 해지 표시를 모두 지워요. 지운 데이터는 되돌릴 수 없어요.</p>
-            <button type="button" className="ghost-button danger" onClick={onReset}>
+            <button type="button" className="ghost-button" onClick={onReset}>
               데이터 초기화
             </button>
           </article>
@@ -2160,7 +2160,7 @@ function StatementsSection({ statements, offline, loading, onDelete, onFiles, on
               </div>
               <button
                 type="button"
-                className="ghost-button danger"
+                className="ghost-button"
                 disabled={offline}
                 title={offline ? "서버를 켜야 지울 수 있어요" : undefined}
                 onClick={() => onDelete(s)}
@@ -2773,7 +2773,7 @@ function SubscriptionDetail({ sub, onStatus, onKind, onRemoveManual, onConfirmed
         </span>
         <div className="detail-action-buttons">
           {sub.source === "manual" ? (
-            <button type="button" className="ghost-button danger" onClick={() => onRemoveManual(sub)}>
+            <button type="button" className="ghost-button" onClick={() => onRemoveManual(sub)}>
               삭제
             </button>
           ) : (

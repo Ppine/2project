@@ -141,8 +141,6 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 .upload-button.disabled { opacity: .6; cursor: wait; }
 .ghost-button { flex: none; padding: 8px 12px; border: 1px solid var(--highlight); border-radius: 8px; background: var(--white); color: var(--navy); font-size: 14px; font-weight: 700; white-space: nowrap; }
 .ghost-button:hover { background: var(--coral); }
-.ghost-button.danger { color: var(--danger); }
-.ghost-button.danger:hover { border-color: var(--danger); background: var(--highlight); }
 .ghost-button:disabled { opacity: .5; cursor: not-allowed; }
 .spin { display: inline-block; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -358,8 +356,7 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 .subscription-item:last-child { border-bottom: 0; }
 .subscription-row { min-height: 80px; padding: 12px 20px; }
 .service-cell { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.service-toggle { width: 100%; padding: 4px; margin: -4px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; }
-.service-toggle:hover { background: var(--highlight); }
+.service-toggle { position: relative; isolation: isolate; width: 100%; padding: 4px; margin: -4px; border: 0; border-radius: 16px; background: transparent; color: inherit; text-align: left; }
 .service-toggle:focus { outline: none; box-shadow: none; }
 .service-toggle:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .chevron { display: block; flex: none; margin-left: -8px; color: var(--muted); transition: transform .15s ease; }

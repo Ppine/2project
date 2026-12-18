@@ -149,7 +149,6 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
     background-image: var(--clay-mint);
     box-shadow: var(--clay-button-shadow-hover);
   }
-  .ghost-button.danger:hover { background-image: var(--clay-mustard); }
   .primary-button:hover, .connect-button:hover, .error-panel button:hover {
     --clay-dark-from: #6e5543;
     --clay-dark-to: #584335;
@@ -198,7 +197,6 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
 .nav-item.active { background: var(--clay-mustard); box-shadow: var(--clay-button-shadow); }
 .demo-dot { background: var(--sprout); }
 .icon-button i { background: var(--plum); }
-.table-head { background: #f3c85338; }
 .service-mark { border-radius: 13px; box-shadow: 0 4px 8px -3px rgba(82, 64, 51, .2), inset 0 1px 2px rgba(255, 255, 255, .8); }
 
 /* 3D 로고 타일은 모서리와 입체감이 그림에 있어 칸을 비운다 */
@@ -225,6 +223,38 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
 .share-legend li.active button { background-color: #fbf4e4; box-shadow: var(--clay-button-shadow); transform: translateY(-1px); }
 .share-legend li button:active { box-shadow: var(--clay-button-shadow-active); transform: translateY(1px); }
 .share-legend b { border-radius: 999px; background: #5240330d; box-shadow: var(--clay-well); }
+
+/* ── 구독 목록 ── */
+.subscription-panel {
+  border: 0;
+  border-radius: 28px;
+  background: linear-gradient(160deg, #ffffff 0%, #faf5ec 100%);
+  box-shadow: 0 16px 32px -12px rgba(82, 64, 51, .14), inset 0 3px 6px rgba(255, 255, 255, .95), inset 0 -8px 14px rgba(82, 64, 51, .05);
+}
+.table-head {
+  position: relative; /* 아래 줄 배경이 헤더 그림자를 덮지 않게 */
+  background: linear-gradient(180deg, #fcf2dc 0%, #f4e6ca 100%);
+  box-shadow: inset 0 2px 3px rgba(255, 255, 255, .75), inset 0 -2px 4px rgba(138, 114, 78, .12), 0 2px 6px rgba(82, 64, 51, .06);
+}
+/* 서비스 칸 호버: 아이콘부터 펼침 화살표까지만 감싼다. 너비는 아이콘 + 이름 칸(index.css .service-text) + 화살표 */
+.service-toggle { --service-text: max(150px, 62% - 5px); transition: transform .16s ease; }
+.service-toggle::before {
+  content: "";
+  position: absolute;
+  inset: -2px auto -2px -4px;
+  z-index: -1;
+  width: min(100% + 4px, var(--service-text) + 90px);
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fffdf8 0%, #f8f0e2 100%);
+  box-shadow: 0 6px 14px -4px rgba(82, 64, 51, .14), 0 2px 0 rgba(226, 214, 194, .55), inset 0 2px 4px rgba(255, 255, 255, .95), inset 0 -2px 4px rgba(82, 64, 51, .05);
+  opacity: 0;
+  transition: opacity .16s ease;
+}
+@media (hover: hover) {
+  .service-toggle:hover { transform: translateY(-1px); }
+  .service-toggle:hover::before { opacity: 1; }
+}
+@media (max-width: 780px) { .service-toggle { --service-text: 104px; } }
 
 /* ── 구독료 추이 ── */
 .trend-panel {
@@ -268,5 +298,5 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
 
 @media (prefers-reduced-motion: reduce) {
   .refresh-button, .ghost-button, .candidate-button, .cancel-link, .logout-button, .connect-button, .error-panel button,
-  .icon-button:not(.menu-button), .alert-dismiss, .summary-card-link, .summary-arrow i, .share-slice, .share-legend button, .trend-changes button, .trend-details summary, .primary-button, .upload-button.primary-button > span { transition: none; transform: none !important; }
+  .icon-button:not(.menu-button), .alert-dismiss, .summary-card-link, .summary-arrow i, .share-slice, .share-legend button, .trend-changes button, .trend-details summary, .service-toggle, .primary-button, .upload-button.primary-button > span { transition: none; transform: none !important; }
 }

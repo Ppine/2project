@@ -55,7 +55,7 @@ MCP 도구(예시, 확정 전): `list_subscriptions`, `explain_charge`, `find_le
 
 - 카드번호·계좌번호·금융사 로그인 정보는 저장하지 않는다.
 - 외부 LLM에는 가맹점명·금액·날짜만 보낸다. 단, 사용자가 은행·카드앱 캡처 이미지를 올리면 거래를 읽기 위해 이미지 전체를 LLM(기본 Gemini, `LLM_PROVIDER=anthropic` 이면 Claude)으로 보낸다. 캡처에 찍힌 잔액·계좌번호도 함께 넘어가므로, 이미지 업로드는 사용자가 직접 고른 경우에만 쓰고 CSV 업로드를 기본으로 안내한다.
-- 에이전트는 사용자가 발급한 토큰으로 읽기 전용 접근만 한다.
+- 에이전트의 기본 토큰은 읽기 전용이다. 별도로 발급한 confirm 토큰은 사용자가 확인한 서비스 매핑 저장도 허용한다.
 - 명세서·구독 정보는 사용자마다 따로 저장하고, 다른 사용자의 데이터와 섞지 않는다.
 
 ## 기획 문서
@@ -133,6 +133,8 @@ npm run dev        # http://localhost:5173
 
 형식별 시연 파일 8개(카드 1장, 카드 3장, 카드+계좌이체, 은행앱 캡처 이미지)는 [data/samples](data/samples/README.md)에 있습니다. 파일마다 확인할 거리를 적어 두었습니다. 이미지는 `GEMINI_API_KEY`가 있어야 읽힙니다.
 
+은행 거래내역 가상 파일은 [data/bank_formats_v2](data/bank_formats_v2/README.md)에 있습니다. 확인된 과거 샘플의 CSV·XLS·XLSX 양식을 지원하며 모든 금융사의 최신 내보내기 형식을 보장하지는 않습니다. 은행 파서 및 기간 저장을 쓰려면 변경된 `requirements.txt`를 설치하고 `migrate`를 실행하세요.
+
 ### 6. 자동 테스트
 
 ```bash
@@ -155,7 +157,48 @@ PR 을 올리기 전에 두 명령이 모두 통과하는지 확인해 주세요
 
 ### AI 에이전트 연결 (MCP)
 
-토큰 발급 방법은 팀 내부 안내를 따릅니다. 토큰은 발급할 때 한 번만 출력되므로 바로 복사해 두세요.
+토큰은 발급할 때 한 번만 출력되므로 바로 복사해 두세요. 명세서를 올린 계정의 토큰을 사용해야 해당 데이터를 조회할 수 있습니다.
+
+서비스 확인 저장을 사용하려면 백엔드 디렉터리에서 `../.venv/bin/python manage.py issue_token --user <아이디> --scope confirm`으로 별도 토큰을 발급해 설정하세요. 기본 read 토큰은 저장할 수 없습니다. confirm 토큰도 매핑 삭제나 다른 데이터 변경은 할 수 없습니다.
+
+#### Claude Code에서 연결하기
+
+아래 명령은 Linux 또는 WSL의 Bash 터미널 기준입니다. 먼저 위의 로컬 실행 안내에 따라 마이그레이션을 적용하고 백엔드를 실행한 다음, 웹에서 로그인한 계정으로 명세서를 업로드하세요. Claude Code도 설치되어 있어야 합니다.
+
+1. 새 터미널을 열고 프로젝트 루트에서 아래 명령으로 토큰을 발급합니다. `<아이디>`는 웹에서 사용한 아이디로 바꾸세요. 조회만 할 때는 `--scope confirm`을 생략합니다.
+
+   ```bash
+   cd backend
+   ../.venv/bin/python manage.py issue_token --user <아이디> --scope confirm
+   cd ..
+   ```
+
+2. 프로젝트 루트에서 토큰을 입력하고 MCP 서버를 등록합니다. 토큰 입력 시 글자가 표시되지 않아도 붙여 넣고 Enter를 누르면 됩니다. `dongguma`는 `-e`보다 앞에 적어야 합니다.
+
+   ```bash
+   read -s -p "돈구마 토큰을 붙여넣고 Enter: " DONGGUMA_TEST_TOKEN
+   claude mcp add --scope local dongguma -e "DONGGUMA_TOKEN=$DONGGUMA_TEST_TOKEN" -- \
+     "$PWD/.venv/bin/python" "$PWD/mcp_server/server.py"
+   unset DONGGUMA_TEST_TOKEN
+   ```
+
+   `local`은 이 프로젝트에 대한 개인 설정입니다. 토큰은 Claude Code의 로컬 설정에 저장되므로 설정 파일을 공유하거나 Git에 올리지 마세요. 기본 백엔드 주소는 `http://127.0.0.1:8000/api`입니다.
+
+3. 같은 프로젝트 폴더에서 `claude mcp list`로 연결 상태를 확인하고 `claude`를 실행합니다. Claude Code 안에서 `/mcp`로 도구를 확인한 다음 다음과 같이 요청해 보세요.
+
+   > 돈구마의 get_alerts 도구로 확인할 알림을 알려줘.
+
+   확인할 결제가 있다면 `explain_charge`로 단서를 조회하고, 사용자 확인 후 `confirm_service`로 저장할 수 있습니다. 저장은 같은 가맹점·금액의 기존 및 이후 거래에 적용되며 기존 매핑을 덮어쓸 수 있습니다. 화면에서 이미 닫은 알림도 조회될 수 있습니다.
+
+4. 연결을 삭제하려면 같은 프로젝트 폴더에서 실행합니다.
+
+   ```bash
+   claude mcp remove --scope local dongguma
+   ```
+
+   연결 설정만 삭제되며 발급된 토큰과 저장된 매핑은 삭제되지 않습니다. 연결이 실패하면 백엔드 실행 여부, 토큰과 명세서의 계정 일치 여부를 확인하세요. 서비스 저장이 403으로 거절되면 `confirm` 토큰인지 확인하세요.
+
+#### Claude Desktop에서 연결하기
 
 Claude Desktop의 `claude_desktop_config.json`에 추가 (경로는 본인 환경에 맞게):
 
@@ -177,4 +220,6 @@ Claude Desktop의 `claude_desktop_config.json`에 추가 (경로는 본인 환�
 | MCP 도구 | 역할 |
 | --- | --- |
 | `list_subscriptions()` | 구독 목록, 월 합계, 다음 결제일 |
+| `get_alerts()` | 현재 분석된 알림 (웹에서 닫은 알림 포함 가능) |
 | `explain_charge(merchant, amount)` | 결제 한 건의 실제 서비스 후보 + 신뢰도 + 근거 |
+| `confirm_service(merchant, service, amount)` | 사용자 확인 후 동일 가맹점·금액의 매핑 저장. confirm 토큰 필요 |

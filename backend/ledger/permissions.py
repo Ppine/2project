@@ -24,3 +24,11 @@ class IsAppToken(BasePermission):
 
     def has_permission(self, request, view):
         return isinstance(request.auth, AgentToken) and request.auth.scope == AgentToken.APP
+
+
+class MerchantAliasPermission(DashboardPermission):
+    def has_permission(self, request, view):
+        if (request.user and request.user.is_authenticated and isinstance(request.auth, AgentToken)
+                and request.auth.scope == AgentToken.CONFIRM and request.method == "POST"):
+            return True
+        return super().has_permission(request, view)

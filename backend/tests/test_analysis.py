@@ -192,8 +192,8 @@ def test_cancel_info_by_payment_channel(demo_transactions, fees):
     subs = {s["service"]: s for s in analyze(demo_transactions, fees)["subscriptions"]}
     assert subs["Speak"]["cancel"]["via"] == "google_play"
     assert subs["iCloud+"]["cancel"]["via"] == "app_store"
-    assert subs["Netflix"]["cancel"] == {"via": "web", "url": "https://help.netflix.com/en/node/407",
-                                         "host": "help.netflix.com", "verified": True, "steps": None}
+    assert subs["Netflix"]["cancel"] == {"via": "web", "url": "https://www.netflix.com/account/membership/cancel",
+                                         "host": "www.netflix.com", "verified": True, "steps": None}
     assert subs["Speak"]["cancel"]["host"] == "play.google.com"
     assert subs["Speak"]["cancel"]["steps"]
 

@@ -1,11 +1,11 @@
 """돈구마 MCP 서버 (stdio).
 
 에이전트(Claude Desktop 등)가 사용자 대신 구독과 결제 출처를 조회한다.
-데이터는 REST API 에서 사용자가 발급한 읽기 전용 토큰으로 가져온다.
+데이터는 REST API 에서 사용자 토큰으로 가져온다. 서비스 확인 저장에는 confirm 토큰이 필요하다.
 
 환경변수:
     DONGGUMA_API_URL  기본 http://127.0.0.1:8000/api
-    DONGGUMA_TOKEN    `python manage.py issue_token --user <아이디>` 로 발급한 토큰 (그 계정의 데이터만 읽는다)
+    DONGGUMA_TOKEN    issue_token 으로 발급한 토큰 (그 계정의 데이터에만 접근한다)
 """
 
 import os
@@ -24,7 +24,7 @@ server = MCPServer(
     name="dongguma",
     title="돈구마",
     instructions=(
-        "사용자의 카드 결제 내역(명세서·카드사 결제 알림)에서 구독과 정체불명 결제를 조회하는 읽기 전용 도구다. "
+        "사용자의 결제 내역에서 구독과 정체불명 결제를 조회하고, 사용자가 직접 확인한 서비스 매핑을 저장한다. "
         "출처 추적 결과는 단정이 아니라 후보와 신뢰도(high/medium/low)이므로, "
         "신뢰도가 high 가 아니면 사용자에게 확인을 구하라. "
         "해지를 원하면 구독의 cancel.url 을 안내하라. 이 도구로 해지를 실행하지는 않는다."
@@ -62,6 +62,36 @@ def list_subscriptions() -> dict[str, Any]:
     monthly_total 은 모든 구독의 월 환산 합계(원)다.
     """
     return _get("/subscriptions/")
+
+
+@server.tool(annotations=READ_ONLY)
+def get_alerts() -> dict[str, Any]:
+    """현재 분석 결과의 알림을 반환한다. 웹에서 확인해 닫은 알림도 포함될 수 있다."""
+    return {"alerts": _get("/subscriptions/")["alerts"]}
+
+
+@server.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=False))
+def confirm_service(merchant: str, service: str, amount: int) -> dict[str, Any]:
+    """사용자가 가맹점, 금액, 서비스와 적용 범위를 직접 확인한 후에만 매핑을 저장한다.
+
+    동일 가맹점과 금액의 기존 및 향후 거래에 적용되며, 서로 다른 서비스가 섞일 수 있다.
+    기존 매핑이 있다면 덮어쓴다. 저장 전에 이 범위를 사용자에게 설명하고 확인받아라.
+    confirm 권한 토큰이 필요하다.
+    """
+    token = os.environ.get("DONGGUMA_TOKEN", "")
+    if not token:
+        raise ToolError(TOKEN_ERROR)
+    try:
+        response = httpx.post(f"{API_URL}/merchant-aliases/", json={"merchant": merchant, "service": service, "amount": amount},
+                              headers={"Authorization": f"Bearer {token}"}, timeout=30)
+    except httpx.HTTPError as e:
+        raise ToolError(f"돈구마 서버에 연결할 수 없습니다: {e}") from e
+    if response.status_code == 401:
+        raise ToolError(TOKEN_ERROR)
+    body = response.json()
+    if response.status_code >= 400:
+        raise ToolError(body.get("detail", f"요청 실패 ({response.status_code})"))
+    return {"saved": True, "merchant": merchant, "service": service, "amount": amount}
 
 
 @server.tool(annotations=READ_ONLY)

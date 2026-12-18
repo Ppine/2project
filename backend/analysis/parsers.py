@@ -8,6 +8,7 @@ CSV 포맷은 FORMATS 에 헤더 매핑으로 등록한다. 매핑에 없는 컬
 import csv
 import io
 import re
+from zipfile import BadZipFile
 from dataclasses import dataclass
 from datetime import date, datetime
 
@@ -108,10 +109,17 @@ def parse_statement(filename: str, data: bytes, image_reader=None) -> list[Trans
     suffix = "." + filename.lower().rpartition(".")[2]
     if suffix in IMAGE_TYPES:
         return _parse_image(data, IMAGE_TYPES[suffix], image_reader)
+    if suffix in (".xlsx", ".xls"):
+        return _parse_spreadsheet(suffix, data)
     if suffix != ".csv":
-        raise UnsupportedFormat("csv 또는 이미지(png·jpg) 파일만 지원합니다")
+        raise UnsupportedFormat("CSV·엑셀 또는 이미지 파일만 지원합니다")
 
     text = _decode(data)
+    # 확인된 은행 명세서는 입금·출금 분리와 거래일시 등을 별도로 처리한다.
+    from .bank_parsers import parse_bank_csv
+    bank_transactions = parse_bank_csv(text)
+    if bank_transactions is not None:
+        return bank_transactions
     header_index = _find_header_line(text)
     reader = csv.DictReader(io.StringIO(text))
     for _ in range(header_index):  # 머리글 위의 제목·안내 줄은 건너뛴다
@@ -147,6 +155,74 @@ def parse_statement(filename: str, data: bytes, image_reader=None) -> list[Trans
     if not transactions:
         raise UnsupportedFormat("거래 내역이 없습니다")
     return transactions
+
+
+def _parse_spreadsheet(suffix: str, data: bytes) -> list[Transaction]:
+    """거래 표가 있는 시트 하나를 찾아 CSV와 같은 파서로 전달한다."""
+    from .bank_parsers import find_format
+
+    def text(value):
+        if value is None:
+            return ""
+        if isinstance(value, datetime):
+            return value.strftime("%Y-%m-%d %H:%M:%S") if value.time() != datetime.min.time() else value.strftime("%Y-%m-%d")
+        if isinstance(value, date):
+            return value.isoformat()
+        if isinstance(value, float) and value.is_integer():
+            return str(int(value))
+        return str(value).replace("\x00", "").strip()
+
+    try:
+        if suffix == ".xlsx":
+            from openpyxl import load_workbook
+
+            workbook = load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+            try:
+                sheets = [[[text(v) for v in row] for row in sheet.iter_rows(values_only=True)]
+                          for sheet in workbook.worksheets]
+            finally:
+                workbook.close()
+        else:
+            import xlrd
+
+            workbook = xlrd.open_workbook(file_contents=data, on_demand=True)
+            try:
+                sheets = []
+                for sheet in workbook.sheets():
+                    rows = []
+                    for row_index in range(sheet.nrows):
+                        row = []
+                        for cell in sheet.row(row_index):
+                            value = xlrd.xldate.xldate_as_datetime(cell.value, workbook.datemode) if cell.ctype == xlrd.XL_CELL_DATE else cell.value
+                            row.append(text(value))
+                        rows.append(row)
+                    sheets.append(rows)
+            finally:
+                workbook.release_resources()
+    except (ValueError, OSError, BadZipFile, KeyError, ImportError) as exc:
+        raise UnsupportedFormat("엑셀 파일을 읽지 못했습니다. 파일 형식을 확인해 주세요") from exc
+    except Exception as exc:
+        # 엑셀 라이브러리는 손상된 파일에 여러 종류의 예외를 사용한다.
+        raise UnsupportedFormat("엑셀 파일을 읽지 못했습니다. 파일 형식을 확인해 주세요") from exc
+
+    matches = []
+    for rows in sheets:
+        for header in rows[:HEADER_SEARCH_LINES]:
+            names = [v.strip() for v in header]
+            try:
+                bank = find_format(names)
+            except ValueError as exc:
+                raise UnsupportedFormat(str(exc)) from exc
+            if bank or any(all(mapping[field] in names for field in REQUIRED_FIELDS) for mapping in FORMATS.values()):
+                matches.append(rows)
+                break
+    if not matches:
+        raise UnsupportedFormat("지원하는 명세서 머리글을 찾지 못했습니다")
+    if len(matches) > 1:
+        raise UnsupportedFormat("여러 시트에 거래내역이 있습니다. 하나의 시트만 담아 다시 올려 주세요")
+    output = io.StringIO(newline="")
+    csv.writer(output).writerows(matches[0])
+    return parse_statement("statement.csv", output.getvalue().encode("utf-8"))
 
 
 def _parse_image(data: bytes, mime_type: str, image_reader) -> list[Transaction]:

@@ -73,6 +73,36 @@ def test_upload_demo_statement_returns_subscriptions(client):
     assert not any(s["merchant"].startswith("GS25") for s in body["subscriptions"])
 
 
+def test_bank_period_remains_when_last_transaction_is_income(client, user):
+    text = ("조회기간: 2026.08.01 ~ 2026.11.30\n"
+            "거래일자,거래시간,적요,출금(원),입금(원),내용,잔액(원),거래점\n"
+            "2026-08-03,12:00:00,체크카드,17000,0,NETFLIX.COM,10000,\n"
+            "2026-09-03,12:00:00,체크카드,17000,0,NETFLIX.COM,10000,\n"
+            "2026-10-03,12:00:00,체크카드,17000,0,NETFLIX.COM,10000,\n"
+            "2026-11-20,12:00:00,입금,0,100000,급여,110000,\n")
+    result = upload(client, "bank.csv", text.encode())
+    assert result.status_code == 201
+    body = result.json()
+    assert body["statement"]["transactions"] == 3
+    assert body["statements"][0]["period_end"] == "2026-11-30"
+    assert body["statements"][0]["period_basis"] == "reported"
+    assert body["as_of"] == "2026-11-30"
+    assert not Transaction.objects.filter(owner=user, merchant="급여").exists()
+    assert all(t.pay_type == "card" for t in Transaction.objects.filter(owner=user))
+    assert upload(client, "again.csv", text.encode()).json()["statement"]["added"] == 0
+    assert Statement.objects.filter(owner=user).count() == 1
+
+
+def test_bank_only_income_can_extend_coverage_without_storing_income(client, user):
+    text = ("조회기간: 2026.11.01 ~ 2026.11.30\n"
+            "거래일자,거래시간,적요,출금(원),입금(원),내용,잔액(원),거래점\n"
+            "2026-11-20,12:00:00,입금,0,100000,급여,110000,\n")
+    response = upload(client, "income.csv", text.encode())
+    assert response.status_code == 201
+    assert Statement.objects.get(owner=user).coverage_end.isoformat() == "2026-11-30"
+    assert not Transaction.objects.filter(owner=user).exists()
+
+
 @pytest.mark.parametrize("name, data", [("sample.pdf", b"%PDF"), ("x.csv", "이용일자,가맹점명\n".encode())])
 def test_upload_unsupported_format(client, name, data):
     response = upload(client, name, data)
@@ -92,6 +122,22 @@ def test_subscriptions_require_token(client, anon):
 def test_revoked_token_rejected(anon, token):
     AgentToken.objects.update(revoked=True)
     assert anon.get("/api/subscriptions/", HTTP_AUTHORIZATION=f"Bearer {token}").status_code == 401
+
+
+def test_confirm_token_permissions_and_scope(client, anon, user, token, app_auth):
+    upload(client, DEMO_CSV.name, DEMO_CSV.read_bytes())
+    row = Transaction.objects.filter(owner=user).first()
+    _, raw = AgentToken.issue(user, "confirm", AgentToken.CONFIRM)
+    auth = {"HTTP_AUTHORIZATION": f"Bearer {raw}"}
+    payload = {"merchant": row.merchant, "amount": row.amount, "service": "확인 서비스"}
+    assert anon.get("/api/subscriptions/", **auth).status_code == 200
+    assert anon.post("/api/merchant-aliases/", payload, format="json", HTTP_AUTHORIZATION=f"Bearer {token}").status_code == 403
+    assert anon.post("/api/merchant-aliases/", payload, format="json", **app_auth).status_code == 403
+    assert anon.post("/api/merchant-aliases/", {"merchant": row.merchant, "service": "확인"}, format="json", **auth).status_code == 400
+    assert anon.post("/api/merchant-aliases/", {**payload, "merchant": "없는 가맹점"}, format="json", **auth).status_code == 404
+    assert anon.post("/api/merchant-aliases/", payload, format="json", **auth).status_code == 200
+    assert anon.delete("/api/merchant-aliases/", **auth).status_code == 403
+    assert anon.delete("/api/statements/", **auth).status_code == 403
 
 
 def test_subscriptions_with_token(client, token):

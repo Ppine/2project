@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import demoCsv from "../../data/demo_card_2026.csv?raw";
-import { fullDate, won } from "./format.js";
+import { fullDate, shortDate, todayKey, won } from "./format.js";
 import { itemKey } from "./trend.js";
 import TrendPanel from "./TrendPanel.jsx";
 
@@ -99,11 +99,11 @@ const CARD_ISSUERS = [
 ];
 
 const NAV_ITEMS = [
-  { id: "overview", icon: "▦", label: "대시보드" },
-  { id: "insights", icon: "!", label: "알림" },
-  { id: "analysis", icon: "◔", label: "소비 분석" },
-  { id: "subscriptions", icon: "◷", label: "내 구독" },
-  { id: "statements", icon: "▤", label: "가져온 명세서" },
+  { id: "overview", icon: "dashboard", label: "대시보드" },
+  { id: "insights", icon: "check", label: "알림" },
+  { id: "analysis", icon: "increase", label: "소비 분석" },
+  { id: "subscriptions", icon: "similar", label: "내 구독" },
+  { id: "statements", icon: "document", label: "가져온 명세서" },
 ];
 
 // 3D 아이콘 이미지 (public/icons). 옆에 항상 글자 설명이 있어 alt 는 비운다
@@ -1060,7 +1060,7 @@ function App() {
               aria-current={page === item.id ? "page" : undefined}
               onClick={closeSidebarOnTouch}
             >
-              <span className="nav-icon">{item.icon}</span>
+              <span className="nav-icon"><IconImage name={item.icon} /></span>
               {item.label}
               {item.id === "insights" && alerts.length > 0 && (
                 <span className="nav-count">{alerts.length}</span>
@@ -1234,7 +1234,7 @@ function App() {
                           ? `고정 지출 ${won(result.fixed_total)}은 따로 봐요`
                           : "해지한 구독을 뺀 월 환산 금액"}
                       </div>
-                      <span className="summary-arrow" aria-hidden="true">→</span>
+                      <span className="summary-arrow" aria-hidden="true"><i>→</i></span>
                       <div className="summary-decoration" aria-hidden="true">
                         ₩
                       </div>
@@ -1257,7 +1257,7 @@ function App() {
                           ? `해지한 구독 ${cancelled.length}건 제외`
                           : "목록에서 하나씩 볼 수 있어요"}
                       </div>
-                      <span className="summary-arrow" aria-hidden="true">→</span>
+                      <span className="summary-arrow" aria-hidden="true"><i>→</i></span>
                     </a>
                     <a
                       className="summary-card summary-card-link coral-summary"
@@ -1274,7 +1274,7 @@ function App() {
                       <div className="summary-foot">
                         {alerts.length ? "새 알림을 확인해 주세요" : "모두 확인했어요"}
                       </div>
-                      <span className="summary-arrow" aria-hidden="true">→</span>
+                      <span className="summary-arrow" aria-hidden="true"><i>→</i></span>
                     </a>
                   </section>
                 )}
@@ -1862,40 +1862,107 @@ function AlertList({ alerts, onReview, onDismiss }) {
   );
 }
 
+// 알림 창 목록: 날짜순으로 "예정"과 "이전"을 나눈다. 카드 대신 구분선으로 이어지는 한 줄 목록이다.
+function InboxList({ alerts, onReview, onDismiss }) {
+  if (alerts.length === 0)
+    return (
+      <div className="inbox-empty">
+        <IconImage name="check" />
+        <b>새로 알릴 내용이 없어요</b>
+        <small>금액 변경이나 놓친 결제가 생기면 여기에 먼저 알려드릴게요.</small>
+      </div>
+    );
+  const today = todayKey();
+  const sorted = [...alerts].sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+  const groups = [
+    { label: "예정", items: sorted.filter((a) => a.date > today).reverse() },
+    { label: "이전", items: sorted.filter((a) => !(a.date > today)) },
+  ].filter((group) => group.items.length > 0);
+  return groups.map((group) => (
+    <section className="inbox-group" key={group.label} aria-label={group.label}>
+      <h3>{group.label}</h3>
+      <ul>
+        {group.items.map((alert, index) => {
+          const meta = ALERT_META[alert.type] ?? ALERT_META.needs_review;
+          const review = alert.type === "needs_review";
+          return (
+            <li
+              className={`inbox-item${review ? "" : " can-dismiss"}`}
+              key={`${alert.type}-${alert.merchant}-${alert.amount}-${index}`}
+            >
+              <span className={`alert-card-icon ${meta.tone}`}>
+                <span className="alert-icon">{meta.icon}</span>
+              </span>
+              <div className="inbox-text">
+                <b>{meta.label}</b>
+                <p>{alert.message}</p>
+                {review && (
+                  <button type="button" className="inbox-link" onClick={onReview}>
+                    확인하러 가기 →
+                  </button>
+                )}
+              </div>
+              <span className="inbox-meta">
+                {alert.date && <time dateTime={alert.date}>{shortDate(alert.date)}</time>}
+                <i aria-hidden="true" />
+              </span>
+              {!review && (
+                <button
+                  type="button"
+                  className="alert-dismiss"
+                  aria-label={`${alert.service} 알림 확인 및 닫기`}
+                  title="확인했어요"
+                  onClick={() => onDismiss(alert)}
+                >
+                  ✓
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  ));
+}
+
 // 네이티브 <dialog> 라서 포커스 가두기·Esc 닫기·닫은 뒤 포커스 복귀를 브라우저가 처리한다.
 function AlertsDrawer({ open, alerts, onClose, onReview, onDismiss }) {
   const dialogRef = useRef(null);
   useEffect(() => {
     const dialog = dialogRef.current;
-    if (open && !dialog.open) dialog.showModal();
+    if (open && !dialog.open) {
+      dialog.showModal();
+      dialog.focus(); // 첫 버튼에 외곽선이 생기지 않게 창 자체에 둔다
+    }
     if (!open && dialog.open) dialog.close();
   }, [open]);
   return (
     <dialog
       ref={dialogRef}
+      tabIndex={-1}
       className="alerts-drawer"
       aria-labelledby="alerts-drawer-title"
       onClose={onClose}
       onClick={(e) => {
-        if (e.target === dialogRef.current) onClose(); // 바깥 어두운 영역 클릭
+        if (e.target === dialogRef.current) onClose(); // 창 바깥 클릭
       }}
     >
       <div className="alerts-drawer-panel">
         <header className="alerts-drawer-head">
-          <div>
-            <p className="eyebrow">ALERTS</p>
-            <h2 id="alerts-drawer-title">알림</h2>
-          </div>
-          <span className="list-count">{alerts.length}건</span>
-          <button type="button" className="alerts-drawer-close" aria-label="알림 닫기" onClick={onClose}>
-            ×
+          <h2 id="alerts-drawer-title">
+            알림 {alerts.length > 0 && <small>{alerts.length}</small>}
+          </h2>
+          <a className="inbox-all" href="#insights" onClick={onClose}>
+            전체 보기
+          </a>
+          <button type="button" className="alerts-drawer-close" aria-label="알림 닫기" title="닫기" onClick={onClose}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="M6 6l6 6-6 6M13 6l6 6-6 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
           </button>
         </header>
         <div className="alerts-drawer-body">
-          <AlertList alerts={alerts} onReview={onReview} onDismiss={onDismiss} />
-          <a className="alerts-more" href="#insights" onClick={onClose}>
-            해결된 알림 기록은 알림 페이지에서 →
-          </a>
+          <InboxList alerts={alerts} onReview={onReview} onDismiss={onDismiss} />
         </div>
       </div>
     </dialog>
@@ -1922,17 +1989,25 @@ function shareItems(subscriptions) {
   ];
 }
 
-const PIE_SIZE = 220;
-const PIE_RADIUS = PIE_SIZE / 2 - 2;
+const DONUT_SIZE = 220;
+const DONUT_CENTER = DONUT_SIZE / 2;
+const DONUT_OUTER = DONUT_CENTER - 2;
+const DONUT_INNER = 64; // 가운데 구멍 반지름. clay.css 의 .share-hole 크기와 맞춘다
 
-function pieSlicePath(from, to) {
-  const center = PIE_SIZE / 2;
-  const point = (ratio) => {
+function donutSlicePath(from, to) {
+  // 조각이 하나뿐이면 시작과 끝이 겹쳐 호가 그려지지 않으므로 아주 조금 남긴다
+  const end = Math.min(to, from + 0.99999);
+  const point = (ratio, radius) => {
     const angle = 2 * Math.PI * ratio - Math.PI / 2; // 12시 방향에서 시계 방향으로
-    return `${center + PIE_RADIUS * Math.cos(angle)} ${center + PIE_RADIUS * Math.sin(angle)}`;
+    return `${DONUT_CENTER + radius * Math.cos(angle)} ${DONUT_CENTER + radius * Math.sin(angle)}`;
   };
-  const large = to - from > 0.5 ? 1 : 0;
-  return `M ${center} ${center} L ${point(from)} A ${PIE_RADIUS} ${PIE_RADIUS} 0 ${large} 1 ${point(to)} Z`;
+  const large = end - from > 0.5 ? 1 : 0;
+  return [
+    `M ${point(from, DONUT_OUTER)}`,
+    `A ${DONUT_OUTER} ${DONUT_OUTER} 0 ${large} 1 ${point(end, DONUT_OUTER)}`,
+    `L ${point(end, DONUT_INNER)}`,
+    `A ${DONUT_INNER} ${DONUT_INNER} 0 ${large} 0 ${point(from, DONUT_INNER)} Z`,
+  ].join(" ");
 }
 
 function ShareAnalysis({ subscriptions, total, onSelect }) {
@@ -1947,7 +2022,7 @@ function ShareAnalysis({ subscriptions, total, onSelect }) {
     const from = list.at(-1)?.to ?? 0;
     return [...list, { ...item, from, to: from + item.share / shareSum, color: SHARE_COLORS[i] }];
   }, []);
-  const dim = (key) => (active && active !== key ? " dimmed" : "");
+  const focusClass = (key) => (!active ? "" : active === key ? " active" : " dimmed");
   const activeItem = slices.find((slice) => slice.key === active);
   return (
     <section className="analysis-panel">
@@ -1959,9 +2034,9 @@ function ShareAnalysis({ subscriptions, total, onSelect }) {
         <small>월 환산 구독료 합계 {won(total)} 대비</small>
       </div>
       <div className="share-chart">
-        <div className="share-pie" onPointerLeave={() => setActive(null)}>
+        <div className="share-pie">
           <svg
-            viewBox={`0 0 ${PIE_SIZE} ${PIE_SIZE}`}
+            viewBox={`0 0 ${DONUT_SIZE} ${DONUT_SIZE}`}
             role="img"
             aria-label={`서비스별 구독료 비중: ${slices.map((s) => `${s.name} ${s.share}%`).join(", ")}`}
             onPointerMove={(e) => {
@@ -1969,28 +2044,38 @@ function ShareAnalysis({ subscriptions, total, onSelect }) {
               setTip({ x: e.clientX - box.left, y: e.clientY - box.top });
             }}
           >
-            {slices.length === 1 ? (
-              <circle
-                cx={PIE_SIZE / 2}
-                cy={PIE_SIZE / 2}
-                r={PIE_RADIUS}
-                fill={slices[0].color}
-                onPointerEnter={() => setActive(slices[0].key)}
-                onClick={() => select(slices[0].key)}
+            <defs>
+              {/* 고리 단면: 가운데가 밝고 안팎 가장자리가 어두워 볼록해 보인다 */}
+              <radialGradient id="donut-relief" gradientUnits="userSpaceOnUse" cx={DONUT_CENTER} cy={DONUT_CENTER} r={DONUT_OUTER}>
+                <stop offset={DONUT_INNER / DONUT_OUTER} stopColor="#45352a" stopOpacity=".2" />
+                <stop offset=".7" stopColor="#fff" stopOpacity=".06" />
+                <stop offset=".81" stopColor="#fff" stopOpacity=".24" />
+                <stop offset=".91" stopColor="#fff" stopOpacity=".04" />
+                <stop offset="1" stopColor="#45352a" stopOpacity=".2" />
+              </radialGradient>
+            </defs>
+            {slices.map((slice) => (
+              <g key={slice.key} className={`share-slice${slices.length === 1 ? " whole" : ""}${focusClass(slice.key)}`}>
+                <path d={donutSlicePath(slice.from, slice.to)} fill={slice.color} />
+                <path d={donutSlicePath(slice.from, slice.to)} fill="url(#donut-relief)" />
+              </g>
+            ))}
+            {/* 마우스는 커지지 않는 투명 조각이 받는다. 보이는 조각이 받으면 가장자리에서 커졌다 작아졌다 떨린다 */}
+            {slices.map((slice) => (
+              <path
+                key={slice.key}
+                className="share-hit"
+                d={donutSlicePath(slice.from, slice.to)}
+                onPointerEnter={() => setActive(slice.key)}
+                onPointerLeave={() => setActive(null)}
+                onClick={() => select(slice.key)}
               />
-            ) : (
-              slices.map((slice) => (
-                <path
-                  key={slice.key}
-                  className={`share-slice${dim(slice.key)}`}
-                  d={pieSlicePath(slice.from, slice.to)}
-                  fill={slice.color}
-                  onPointerEnter={() => setActive(slice.key)}
-                  onClick={() => select(slice.key)}
-                />
-              ))
-            )}
+            ))}
           </svg>
+          <div className="share-hole">
+            <b>{won(total)}</b>
+            <small>월 합계</small>
+          </div>
           {activeItem && tip && (
             <div className="share-tip" style={{ left: tip.x, top: tip.y }}>
               <b>{activeItem.name}</b>
@@ -2004,7 +2089,7 @@ function ShareAnalysis({ subscriptions, total, onSelect }) {
           {slices.map((slice) => (
             <li
               key={slice.key}
-              className={dim(slice.key).trim()}
+              className={focusClass(slice.key).trim()}
               onPointerEnter={() => {
                 setTip(null);
                 setActive(slice.key);
@@ -2012,7 +2097,7 @@ function ShareAnalysis({ subscriptions, total, onSelect }) {
               onPointerLeave={() => setActive(null)}
             >
               <button type="button" aria-label={`${slice.name} ${slice.share}%, 구독료 추이 보기`} onClick={() => select(slice.key)}>
-                <i style={{ background: slice.color }} />
+                <i style={{ backgroundColor: slice.color }} />
                 <span title={slice.name}>{slice.name}</span>
                 <b>{slice.share}%</b>
                 <small>{won(slice.amount)}</small>

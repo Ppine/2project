@@ -2,6 +2,12 @@
    배치·글자 크기는 index.css, 질감은 이 파일. 새 카드나 버튼은 아래 묶음에 클래스만 더하면 된다.
    main.jsx 에서 index.css 다음에 불러온다(같은 우선순위면 이쪽이 이긴다). */
 
+/* 그라데이션은 그대로는 서서히 바뀌지 않아서, 양 끝 색을 색상 변수로 등록해 변수에 전환을 건다 */
+@property --clay-dark-from { syntax: "<color>"; inherits: false; initial-value: #524033; }
+@property --clay-dark-to { syntax: "<color>"; inherits: false; initial-value: #45352a; }
+@property --card-from { syntax: "<color>"; inherits: false; initial-value: #ffffff; }
+@property --card-to { syntax: "<color>"; inherits: false; initial-value: #f4eee3; }
+
 :root {
   --clay-radius-card: 24px;
   --clay-radius-inner: 16px;
@@ -12,14 +18,10 @@
   --clay-light-border: 1px solid rgba(255, 255, 255, .8);
   --clay-light-inset: inset 0 3px 6px rgba(255, 255, 255, .9), inset 0 -4px 8px rgba(82, 64, 51, .06);
   --clay-light-shadow: 0 12px 24px -8px rgba(82, 64, 51, .10), var(--clay-light-inset);
-  --clay-light-shadow-hover: 0 18px 30px -10px rgba(82, 64, 51, .16), var(--clay-light-inset);
 
   /* 다크 브라운 면 */
-  --clay-dark: linear-gradient(135deg, #5c493a, #45352a);
   --clay-dark-border: 1px solid rgba(255, 255, 255, .08);
   --clay-dark-inset: inset 0 2px 5px rgba(255, 255, 255, .18), inset 0 -5px 10px rgba(0, 0, 0, .25);
-  --clay-dark-shadow: 0 14px 28px -8px rgba(69, 53, 42, .28), var(--clay-dark-inset);
-  --clay-dark-shadow-hover: 0 20px 34px -10px rgba(69, 53, 42, .36), var(--clay-dark-inset);
 
   /* 색이 있는 면 */
   --clay-mustard: linear-gradient(135deg, #fdf1cd, #f6dd97);
@@ -29,9 +31,8 @@
   --clay-button-shadow: 0 6px 12px -4px rgba(82, 64, 51, .18), 0 1px 2px rgba(82, 64, 51, .08), inset 0 2px 3px rgba(255, 255, 255, .9), inset 0 -3px 5px rgba(82, 64, 51, .08);
   --clay-button-shadow-hover: 0 10px 18px -5px rgba(82, 64, 51, .24), 0 2px 3px rgba(82, 64, 51, .08), inset 0 2px 3px rgba(255, 255, 255, .9), inset 0 -3px 5px rgba(82, 64, 51, .08);
   --clay-button-shadow-active: 0 1px 2px rgba(82, 64, 51, .12), inset 0 4px 8px rgba(82, 64, 51, .18), inset 0 -1px 2px rgba(255, 255, 255, .7);
-  --clay-dark-button: linear-gradient(135deg, #524033, #45352a);
   --clay-dark-button-shadow: 0 8px 16px -5px rgba(69, 53, 42, .38), inset 0 2px 4px rgba(255, 255, 255, .2), inset 0 -4px 7px rgba(0, 0, 0, .24);
-  --clay-dark-button-shadow-hover: 0 13px 22px -6px rgba(69, 53, 42, .44), inset 0 2px 4px rgba(255, 255, 255, .2), inset 0 -4px 7px rgba(0, 0, 0, .24);
+  --clay-dark-button-shadow-hover: 0 14px 26px -5px rgba(69, 53, 42, .44), inset 0 2px 5px rgba(255, 255, 255, .34), inset 0 -4px 7px rgba(0, 0, 0, .2);
   --clay-dark-button-shadow-active: 0 1px 2px rgba(69, 53, 42, .3), inset 0 5px 10px rgba(0, 0, 0, .4), inset 0 -1px 2px rgba(255, 255, 255, .1);
 
   /* 눌러 놓은 면: 입력칸, 값 칸, 선택 홈 */
@@ -54,18 +55,52 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
 }
 .demo-side-card { border-radius: var(--clay-radius-inner); }
 .alert-card.resolved { background: linear-gradient(135deg, #ffffff99, #f7f2e999); box-shadow: var(--clay-light-inset); }
-.summary-card-link { transition: transform .18s ease, box-shadow .18s ease; }
-.summary-card-link:hover { box-shadow: var(--clay-light-shadow-hover); }
-.summary-card-link:active { transform: translateY(2px); box-shadow: var(--clay-button-shadow-active); }
 
 /* 강조 카드 */
-.coral-summary, .error-panel:not(.offline-panel) { border: var(--clay-light-border); background: var(--clay-mustard); box-shadow: var(--clay-light-shadow); }
+.error-panel:not(.offline-panel) { border: var(--clay-light-border); background: var(--clay-mustard); box-shadow: var(--clay-light-shadow); }
 .error-panel { border-radius: var(--clay-radius-card); }
 
-/* ── 다크 브라운 카드 ── */
-.primary-summary { border: var(--clay-dark-border); background: var(--clay-dark); box-shadow: var(--clay-dark-shadow); }
-.primary-summary:hover { box-shadow: var(--clay-dark-shadow-hover); }
-.primary-summary:active { box-shadow: var(--clay-dark-button-shadow-active); }
+/* ── 요약 카드 ── 색만 변수로 바꾸고 움직임은 세 카드가 함께 쓴다.
+   바깥 그림자 없이 안쪽 하이라이트와 음영만으로 볼록해 보이게 한다 */
+.summary-card-link {
+  --card-from: #ffffff;
+  --card-to: #f4eee3;
+  --card-light: rgba(255, 255, 255, .9);
+  --card-shade: rgba(82, 64, 51, .06);
+  overflow: visible;
+  background: linear-gradient(160deg, var(--card-from) 0%, var(--card-to) 100%);
+  box-shadow: inset 0 3px 6px var(--card-light), inset 0 -4px 8px var(--card-shade);
+  transition: transform .18s ease, box-shadow .18s ease, --card-from .18s ease, --card-to .18s ease;
+}
+.primary-summary {
+  --card-from: #654e3e;
+  --card-to: #443327;
+  --card-light: rgba(255, 255, 255, .18);
+  --card-shade: rgba(0, 0, 0, .22);
+  border: var(--clay-dark-border);
+}
+.coral-summary { --card-from: #fff3ca; --card-to: #f9df91; }
+.summary-arrow i { transition: transform .18s ease; }
+@media (hover: hover) {
+  .summary-card-link:hover {
+    --card-from: #f6fbf2;
+    --card-to: #e4f0da;
+    transform: translateY(-4px);
+  }
+  .primary-summary:hover { --card-from: #785d4a; --card-to: #564132; }
+  .coral-summary:hover { --card-from: #fff8dc; --card-to: #fce69f; }
+  .summary-card-link:hover .summary-arrow i { transform: translateX(2px); }
+  /* 카드가 떠오른 자리까지 받아 준다. 없으면 아래 가장자리에서 오르내리며 떨린다 */
+  .summary-card-link:hover::after { content: ""; position: absolute; inset: 100% 0 auto; height: 10px; }
+}
+.summary-card-link:active {
+  --card-from: #e9f2e2;
+  --card-to: #d7e5cb;
+  transform: translateY(2px);
+  box-shadow: inset 0 4px 8px rgba(82, 64, 51, .16), inset 0 -1px 2px var(--card-shade);
+}
+.primary-summary:active { --card-from: #4a382b; --card-to: #3a2b20; }
+.coral-summary:active { --card-from: #f9e6a8; --card-to: #f0cf72; }
 
 /* ── 떠 있는 창 ── */
 .issuer-menu, .cancel-confirmation, .share-tip, .trend-tip {
@@ -78,7 +113,7 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
 
 /* ── 밝은 버튼 ── */
 .refresh-button, .ghost-button, .candidate-button, .cancel-link, .logout-button, .demo-pill,
-.icon-button:not(.menu-button), .alert-dismiss, .alerts-drawer-close, .subscription-sort select {
+.icon-button:not(.menu-button), .alert-dismiss, .subscription-sort select {
   border: var(--clay-light-border);
   background-color: #fdfaf4;
   background-image: var(--clay-light);
@@ -92,19 +127,23 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
 
 /* ── 다크 브라운 버튼 ── */
 .primary-button, .connect-button, .error-panel button {
+  --clay-dark-from: #524033;
+  --clay-dark-to: #45352a;
   border: var(--clay-dark-border);
-  background: var(--clay-dark-button);
+  background: linear-gradient(135deg, var(--clay-dark-from), var(--clay-dark-to));
   box-shadow: var(--clay-dark-button-shadow);
 }
 
 /* ── 버튼 동작: 올리면 떠오르고 누르면 들어간다 ── */
 .refresh-button, .ghost-button, .candidate-button, .cancel-link, .cancel-pending, .logout-button, .connect-button,
-.error-panel button, .icon-button:not(.menu-button), .alert-dismiss, .alerts-drawer-close {
+.error-panel button, .icon-button:not(.menu-button), .alert-dismiss {
   transition: transform .15s ease, box-shadow .15s ease, background-color .15s ease;
 }
+.primary-button, .connect-button, .error-panel button { transition: transform .16s ease, box-shadow .16s ease, --clay-dark-from .16s ease, --clay-dark-to .16s ease; }
+.upload-button.primary-button > span { display: inline-block; transition: transform .16s ease; }
 @media (hover: hover) {
   .refresh-button:hover, .ghost-button:hover, .candidate-button:hover, .cancel-link:hover, .logout-button:hover,
-  .icon-button:not(.menu-button):hover, .alert-dismiss:hover, .alerts-drawer-close:hover {
+  .icon-button:not(.menu-button):hover, .alert-dismiss:hover {
     transform: translateY(-2px);
     border-color: rgba(255, 255, 255, .8);
     background-image: var(--clay-mint);
@@ -112,20 +151,29 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
   }
   .ghost-button.danger:hover { background-image: var(--clay-mustard); }
   .primary-button:hover, .connect-button:hover, .error-panel button:hover {
+    --clay-dark-from: #6e5543;
+    --clay-dark-to: #584335;
     transform: translateY(-2px);
     border-color: rgba(255, 255, 255, .08);
-    background: var(--clay-dark);
+    background: linear-gradient(135deg, var(--clay-dark-from), var(--clay-dark-to));
     box-shadow: var(--clay-dark-button-shadow-hover);
   }
+  .upload-button.primary-button:not(.disabled):hover > span { transform: translateY(-1px); }
 }
 .refresh-button:active, .ghost-button:active, .candidate-button:active, .cancel-link:active, .logout-button:active,
-.icon-button:not(.menu-button):active, .alert-dismiss:active, .alerts-drawer-close:active {
+.icon-button:not(.menu-button):active, .alert-dismiss:active {
   transform: translateY(2px);
   box-shadow: var(--clay-button-shadow-active);
 }
-.primary-button:active, .connect-button:active, .error-panel button:active { transform: translateY(2px); box-shadow: var(--clay-dark-button-shadow-active); }
+.primary-button:active, .connect-button:active, .error-panel button:active {
+  --clay-dark-from: #4a382b;
+  --clay-dark-to: #4a382b;
+  transform: translateY(2px);
+  box-shadow: var(--clay-dark-button-shadow-active);
+}
 /* 쓸 수 없는 버튼은 움직이지 않는다 */
 .refresh-button:disabled, .upload-button.disabled, .ghost-button:disabled, .candidate-button:disabled, .connect-button:disabled { transform: none; }
+.primary-button:disabled, .primary-button.disabled, .connect-button:disabled { --clay-dark-from: #524033; --clay-dark-to: #45352a; box-shadow: var(--clay-dark-button-shadow); }
 
 /* ── 눌러 놓은 면 ── */
 .auth-card input, .manual-service-form input, .add-subscription-form select, .add-subscription-form input:not([type="checkbox"]) {
@@ -134,14 +182,11 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
   background-color: #fbf8f1;
   box-shadow: var(--clay-well);
 }
-.detail-grid div, .detail-steps, .service-edit-panel, .review-strip .candidate-wrap, .trend-ranges, .progress-track {
+.detail-grid div, .detail-steps, .service-edit-panel, .review-strip .candidate-wrap, .progress-track {
   border-radius: var(--clay-radius-inner);
   background: #f3c85326;
   box-shadow: var(--clay-well);
 }
-.trend-ranges { background: #52403312; }
-.trend-ranges button { border-radius: 13px; }
-.trend-ranges button[aria-pressed="true"] { background: var(--clay-light); box-shadow: var(--clay-button-shadow); }
 .progress-track span { background: var(--sprout); }
 
 /* ── 작은 조각 ── */
@@ -162,12 +207,57 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
 
 /* ── 아이콘 자리 ── 3D 그림은 배경 없이 떠 있고, 글자 기호만 점토 조각 위에 놓는다 */
 .alert-icon:not(:has(.icon-image)) { border-radius: 12px; background: var(--clay-mint); box-shadow: var(--clay-button-shadow); }
-.alert-card.danger .alert-icon:not(:has(.icon-image)), .alert-card.warn .alert-icon:not(:has(.icon-image)) { background: var(--clay-mustard); }
+:is(.alert-card, .alert-card-icon):is(.danger, .warn) .alert-icon:not(:has(.icon-image)) { background: var(--clay-mustard); }
 .alert-icon:has(.icon-image), .statement-icon:has(.icon-image), .source-icon:has(.icon-image) { border: 0; background: none; box-shadow: none; }
 .icon-image { filter: drop-shadow(0 3px 4px rgba(82, 64, 51, .18)); }
 
-/* ── 파이 차트 ── 말풍선(.share-tip)까지 그림자가 번지지 않게 그림에만 건다 */
-.share-pie svg { overflow: visible; filter: drop-shadow(0 10px 16px rgba(82, 64, 51, .14)); }
+/* ── 도넛 차트 ── 말풍선(.share-tip)까지 그림자가 번지지 않게 그림에만 건다 */
+.share-pie svg { overflow: visible; filter: drop-shadow(0 12px 20px rgba(82, 64, 51, .14)); }
+.share-slice { stroke: var(--white); stroke-width: 3; stroke-linejoin: round; transform-origin: 50% 50%; transform-box: view-box; transition: transform .18s ease, opacity .18s ease, filter .18s ease; }
+.share-slice.whole { stroke: none; }
+.share-slice.active { filter: brightness(1.06); transform: scale(1.045); }
+.share-slice.dimmed { opacity: .5; }
+.share-hole { border-radius: 50%; background: linear-gradient(180deg, #f3ecdf, #fffdf8); box-shadow: inset 0 5px 10px rgba(82, 64, 51, .16), inset 0 -2px 4px rgba(255, 255, 255, .9); }
+
+/* 목록: 색 구슬, 떠오르는 줄, 비율 칩. 구슬 색은 App.jsx 가 background-color 로 준다 */
+.share-legend i { border-radius: 50%; background-image: radial-gradient(circle at 38% 26%, rgba(255, 255, 255, .5), rgba(255, 255, 255, 0) 46%); box-shadow: 0 2px 4px rgba(82, 64, 51, .18), inset 0 1px 2px rgba(255, 255, 255, .6); }
+.share-legend button { border-radius: 14px; transition: transform .18s ease, background-color .18s ease, box-shadow .18s ease; }
+.share-legend li.active button { background-color: #fbf4e4; box-shadow: var(--clay-button-shadow); transform: translateY(-1px); }
+.share-legend li button:active { box-shadow: var(--clay-button-shadow-active); transform: translateY(1px); }
+.share-legend b { border-radius: 999px; background: #5240330d; box-shadow: var(--clay-well); }
+
+/* ── 구독료 추이 ── */
+.trend-panel {
+  border: 0;
+  border-radius: 28px;
+  background: linear-gradient(160deg, #ffffff 0%, #f4eee3 100%);
+  box-shadow: 0 16px 28px -10px rgba(82, 64, 51, .16), 0 4px 0 rgba(217, 206, 189, .75), inset 0 4px 8px #ffffff, inset 0 -8px 14px rgba(82, 64, 51, .08);
+}
+.trend-filters .subscription-sort select { border: 0; border-radius: 14px; }
+.trend-ranges { border-radius: 999px; background: #efe8dc; box-shadow: inset 0 2px 5px rgba(82, 64, 51, .12); }
+.trend-ranges button { border-radius: 999px; transition: color .18s ease, box-shadow .18s ease; }
+.trend-ranges button[aria-pressed="true"] { background: linear-gradient(180deg, #ffffff 0%, #f5efe4 100%); box-shadow: 0 3px 6px rgba(82, 64, 51, .14), inset 0 1px 2px #ffffff; }
+
+/* 그래프: 바닥에서 뜬 점토 관과 구슬. 구슬 색은 TrendPanel.jsx 의 그라데이션 */
+.trend-grid { stroke: #d9cebd; stroke-dasharray: 3 6; stroke-linecap: round; opacity: .8; }
+.trend-area { fill: url(#trend-area-fill); }
+.trend-cross { stroke: #8c725a66; }
+.trend-line, .trend-shine { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.trend-line { stroke: #5c493a; stroke-width: 4; filter: drop-shadow(0 8px 10px rgba(82, 64, 51, .22)); }
+.trend-shine { stroke: rgba(255, 255, 255, .26); stroke-width: 1.2; transform: translateY(-.8px); }
+.trend-dot { fill: url(#trend-bead); stroke: none; filter: drop-shadow(0 3px 5px rgba(82, 64, 51, .22)); }
+.trend-dot.changed { fill: url(#trend-bead-changed); }
+.trend-last { border-radius: 999px; background: linear-gradient(160deg, #654e3e, #443327); color: #fffefa; box-shadow: 0 2px 0 #33261d, 0 8px 12px -3px rgba(69, 53, 42, .34), inset 0 1px 3px rgba(255, 255, 255, .26); }
+
+/* 달라진 이유: 줄이 떠올라도 li 가 자리를 지켜 가장자리에서 떨리지 않는다 */
+.trend-changes button { border-radius: 14px; background: #fbf6ea; box-shadow: 0 1px 3px rgba(82, 64, 51, .07), inset 0 1px 2px #ffffff; transition: transform .18s ease, background-color .18s ease, box-shadow .18s ease; }
+.trend-changes strong { border-radius: 999px; background: #5240330d; box-shadow: var(--clay-well); }
+.trend-details summary { border-radius: 14px; background-color: #fdfaf4; background-image: var(--clay-light); box-shadow: var(--clay-button-shadow); transition: transform .16s ease, box-shadow .16s ease; }
+@media (hover: hover) {
+  .trend-changes li:hover button { background: #fdf3da; box-shadow: var(--clay-button-shadow-hover); transform: translateY(-2px); }
+  .trend-details summary:hover { background-image: var(--clay-mint); box-shadow: var(--clay-button-shadow-hover); transform: translateY(-2px); }
+}
+.trend-changes li button:active, .trend-details summary:active { box-shadow: var(--clay-button-shadow-active); transform: translateY(1px); }
 
 /* ── 사이드바 ── 떠 있을 때만 둥글고, 고정하면 index.css 의 평평한 모양 그대로 */
 @media (min-width: 781px) {
@@ -178,5 +268,5 @@ body::before { content: ""; position: fixed; inset: 0; z-index: 9999; background
 
 @media (prefers-reduced-motion: reduce) {
   .refresh-button, .ghost-button, .candidate-button, .cancel-link, .logout-button, .connect-button, .error-panel button,
-  .icon-button:not(.menu-button), .alert-dismiss, .alerts-drawer-close, .summary-card-link { transition: none; transform: none !important; }
+  .icon-button:not(.menu-button), .alert-dismiss, .summary-card-link, .summary-arrow i, .share-slice, .share-legend button, .trend-changes button, .trend-details summary, .primary-button, .upload-button.primary-button > span { transition: none; transform: none !important; }
 }

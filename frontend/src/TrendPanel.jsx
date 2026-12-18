@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { fullDate, won } from "./format.js";
 import { buildTrend, niceTicks, sliceTrend } from "./trend.js";
 
-const HEIGHT = 250;
-const PAD = { top: 30, right: 20, bottom: 30, left: 46 };
+const HEIGHT = 266;
+const PAD = { top: 46, right: 20, bottom: 30, left: 46 };
 
 const monthName = (month) => `${Number(month.slice(5))}월`;
 const longMonth = (month) => `${month.slice(0, 4)}년 ${monthName(month)}`;
@@ -69,6 +69,23 @@ function TrendChart({ points, label, active, onActive }) {
           onKeyDown={move}
           onBlur={() => onActive(null)}
         >
+          <defs>
+            <linearGradient id="trend-area-fill" x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0" stopColor="#8c725a" stopOpacity=".2" />
+              <stop offset="1" stopColor="#f4eee3" stopOpacity=".02" />
+            </linearGradient>
+            {/* 점토 구슬: 왼쪽 위가 밝고 아래로 갈수록 짙다 */}
+            <radialGradient id="trend-bead" cx=".36" cy=".28" r=".8">
+              <stop offset="0" stopColor="#a58a72" />
+              <stop offset=".45" stopColor="#6e5543" />
+              <stop offset="1" stopColor="#45352a" />
+            </radialGradient>
+            <radialGradient id="trend-bead-changed" cx=".36" cy=".28" r=".8">
+              <stop offset="0" stopColor="#fff3ca" />
+              <stop offset=".45" stopColor="#f3c853" />
+              <stop offset="1" stopColor="#d6a432" />
+            </radialGradient>
+          </defs>
           {ticks.map((tick) => (
             <g key={tick}>
               <line className="trend-grid" x1={PAD.left} x2={width - PAD.right} y1={y(tick)} y2={y(tick)} />
@@ -89,6 +106,7 @@ function TrendChart({ points, label, active, onActive }) {
           <path className="trend-area" d={`${line} L${x(last)} ${y(0)} L${x(0)} ${y(0)} Z`} />
           {point && <line className="trend-cross" x1={x(active)} x2={x(active)} y1={PAD.top - 8} y2={y(0)} />}
           <path className="trend-line" d={line} />
+          <path className="trend-shine" d={line} />
           {points.map(
             (p, i) =>
               (p.changes.length > 0 || i === last || i === active) && (
@@ -97,16 +115,16 @@ function TrendChart({ points, label, active, onActive }) {
                   className={`trend-dot${p.changes.length ? " changed" : ""}${i === active ? " active" : ""}`}
                   cx={x(i)}
                   cy={y(p.value)}
-                  r={i === active ? 6 : 5}
+                  r={i === active ? 8.5 : 7}
                 />
               ),
           )}
-          {!point && (
-            <text className="trend-last" x={width - PAD.right + 8} y={y(points[last].value) - 14} textAnchor="end">
-              {won(points[last].value)}
-            </text>
-          )}
         </svg>
+      )}
+      {width > 0 && !point && (
+        <span className="trend-last" aria-hidden="true" style={{ top: y(points[last].value) - 14 }}>
+          {won(points[last].value)}
+        </span>
       )}
       {point && (
         <div

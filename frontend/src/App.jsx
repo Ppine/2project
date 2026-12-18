@@ -113,6 +113,17 @@ const ALERT_META = {
   duplicate_service: { icon: "⧉", label: "중복 결제", tone: "warn" },
   duplicate_category: { icon: "≈", label: "비슷한 구독", tone: "info" },
 };
+// 대시보드에 요약할 때 앞에 올 순서(급한 것부터)
+const ALERT_PRIORITY = [
+  "recharged_after_cancel",
+  "trial_ending",
+  "price_change",
+  "duplicate_service",
+  "lapsed",
+  "duplicate_category",
+  "needs_review",
+];
+const DASHBOARD_ALERT_LIMIT = 2;
 const TRIAL_ALERT_DAYS = 3;
 // 같은 분야를 여러 개 구독해도 이상하지 않은 분야는 중복 알림에서 뺀다 (백엔드 analysis/extras.py 와 같은 값)
 const CATEGORY_DUPLICATE_SKIP = ["멤버십", "쇼핑멤버십", "통신사 구독", "메신저", "배달"];
@@ -1122,7 +1133,12 @@ function App() {
             result && (
               <>
                 {page === "overview" && (
-                  <AlertsSection alerts={alerts} onReview={reviewSubscriptions} onDismiss={dismissAlert} />
+                  <AlertsSection
+                    alerts={alerts}
+                    limit={DASHBOARD_ALERT_LIMIT}
+                    onReview={reviewSubscriptions}
+                    onDismiss={dismissAlert}
+                  />
                 )}
                 {page === "insights" && (
                   <AlertsPage
@@ -1612,7 +1628,14 @@ function CardIssuerGuide() {
   );
 }
 
-function AlertsSection({ alerts, onReview, onDismiss }) {
+// limit 이 있으면(대시보드) 급한 알림 몇 건만 보여 주고 나머지는 알림 페이지로 보낸다.
+function AlertsSection({ alerts, limit, onReview, onDismiss }) {
+  const rank = (alert) => {
+    const i = ALERT_PRIORITY.indexOf(alert.type);
+    return i === -1 ? ALERT_PRIORITY.length : i;
+  };
+  const shown = limit ? [...alerts].sort((a, b) => rank(a) - rank(b)).slice(0, limit) : alerts;
+  const hidden = alerts.length - shown.length;
   return (
     <section className="alerts-section" aria-label="알림">
       <div className="section-heading compact">
@@ -1622,7 +1645,12 @@ function AlertsSection({ alerts, onReview, onDismiss }) {
         </div>
         <span className="list-count">{alerts.length}건</span>
       </div>
-      <AlertList alerts={alerts} onReview={onReview} onDismiss={onDismiss} />
+      <AlertList alerts={shown} onReview={onReview} onDismiss={onDismiss} />
+      {hidden > 0 && (
+        <a className="alerts-more" href="#insights">
+          나머지 알림 {hidden}건 모두 보기 →
+        </a>
+      )}
     </section>
   );
 }
@@ -1751,6 +1779,9 @@ function AlertsDrawer({ open, alerts, onClose, onReview, onDismiss }) {
         </header>
         <div className="alerts-drawer-body">
           <AlertList alerts={alerts} onReview={onReview} onDismiss={onDismiss} />
+          <a className="alerts-more" href="#insights" onClick={onClose}>
+            해결된 알림 기록은 알림 페이지에서 →
+          </a>
         </div>
       </div>
     </dialog>

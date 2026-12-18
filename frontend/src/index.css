@@ -167,6 +167,8 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 .alert-card.resolved { background: #fffefa99; }
 .alert-card.resolved b { color: var(--muted); font-weight: 600; }
 .alert-list .alert-card.resolved .alert-icon { background: #e5e9d9; color: #49382c80; }
+.alerts-more { display: inline-block; margin-top: 10px; padding: 6px 2px; color: #49382c; font-size: 13px; font-weight: 700; text-decoration: none; }
+.alerts-more:hover { text-decoration: underline; }
 .resolved-badge { flex: none; padding: 5px 10px; border-radius: 999px; background: #e5e9d9; color: #49382cb3; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .alert-kicker { display: block; margin-bottom: 2px; color: var(--muted); font-size: 12px; font-weight: 700; }
 .alert-icon { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--coral); color: var(--navy); font-size: 16px; font-weight: 800; }
@@ -195,7 +197,7 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 .account-facts dd { margin: 2px 0 0; color: var(--navy); font-size: 14px; font-weight: 700; }
 .account-password.auth-card { width: 100%; background: var(--white); box-shadow: none; }
 .account-password h3 { margin: 0; }
-.account-password label:focus-within { outline: none; }
+.account-password label:focus-within, .add-subscription-form label:focus-within, .manual-service-form label:focus-within { outline: none; }
 .account-password .ghost-button { justify-self: start; }
 .account-success { margin: 0; padding: 10px 12px; border-radius: 9px; background: #e5e9d9; color: #49382cb3; font-size: 14px; font-weight: 700; }
 body:has(.alerts-drawer[open]) { overflow: hidden; }

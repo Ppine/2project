@@ -198,7 +198,7 @@ function trialAlertsLocal(subscriptions) {
   const today = isoToday();
   const alerts = [];
   for (const s of subscriptions) {
-    if (!s.trial) continue;
+    if (!s.trial || s.status === "cancelled") continue;
     const days = daysBetween(today, s.next_payment_date);
     if (days > TRIAL_ALERT_DAYS) continue;
     const when = days === 0 ? "오늘" : `${days}일 뒤(${s.next_payment_date})`;
@@ -492,17 +492,33 @@ function usePage() {
 // 마우스가 왼쪽 가장자리나 사이드바 위에 있는 동안만 열린다. 지나가다 스친 정도로 닫히지 않게 조금 늦게 닫는다.
 function useHoverSidebar() {
   const [open, setOpen] = useState(false);
+  const [pinned, setPinned] = useState(false);
   const closeTimer = useRef(null);
+  const pinnedRef = useRef(false);
+  const suppressHover = useRef(false);
   const show = () => {
+    if (suppressHover.current) return;
     window.clearTimeout(closeTimer.current);
     setOpen(true);
   };
   const hideSoon = () => {
     window.clearTimeout(closeTimer.current);
-    closeTimer.current = window.setTimeout(() => setOpen(false), 200);
+    if (!pinnedRef.current) closeTimer.current = window.setTimeout(() => setOpen(false), 200);
+  };
+  const togglePin = () => {
+    window.clearTimeout(closeTimer.current);
+    const next = !pinnedRef.current;
+    pinnedRef.current = next;
+    setPinned(next);
+    setOpen(next);
+    suppressHover.current = !next;
+  };
+  const leaveButton = () => {
+    suppressHover.current = false;
+    hideSoon();
   };
   useEffect(() => () => window.clearTimeout(closeTimer.current), []);
-  return { open, setOpen, show, hideSoon };
+  return { open, pinned, setOpen, show, hideSoon, togglePin, leaveButton };
 }
 
 function App() {
@@ -512,6 +528,29 @@ function App() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [alertsOpen, setAlertsOpen] = useState(false);
+  const [cancelPrompt, setCancelPrompt] = useState(null);
+  const pendingCancellation = useRef(null);
+  useEffect(() => {
+    const away = () => {
+      if (pendingCancellation.current) pendingCancellation.current.left = true;
+    };
+    const returned = () => {
+      if (document.visibilityState !== "visible" || !document.hasFocus()) return;
+      if (pendingCancellation.current?.left) {
+        setCancelPrompt(pendingCancellation.current.sub);
+        pendingCancellation.current = null;
+      }
+    };
+    const visibility = () => document.hidden ? away() : returned();
+    window.addEventListener("blur", away);
+    window.addEventListener("focus", returned);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      window.removeEventListener("blur", away);
+      window.removeEventListener("focus", returned);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, []);
   // "확인하러 가기"·"확인할 항목"으로 들어온 시각. 이때 막 그려진 출처 확인 줄만 후보 고르기를 펼친다.
   const [reviewRequestedAt, setReviewRequestedAt] = useState(0);
   const requestReview = () => setReviewRequestedAt(Date.now());
@@ -619,6 +658,8 @@ function App() {
     setOfflineDemo(false);
     setError("");
     setNotice("");
+    pendingCancellation.current = null;
+    setCancelPrompt(null);
     setScreen("auth");
   }
 
@@ -693,17 +734,19 @@ function App() {
           ),
         }),
       );
-      return;
+      return true;
     }
     try {
       applyResult(
         await api(
           "/api/subscriptions/state/",
-          jsonPost({ merchant: sub.merchant, amount: sub.amount, status }),
+          jsonPost({ merchant: sub.merchant, amount: sub.amount, status, manual_id: sub.manual_id }),
         ),
       );
+      return true;
     } catch (e) {
       setError(e.message);
+      return false;
     }
   }
 
@@ -825,6 +868,8 @@ function App() {
     onAuthLost = () => {
       setUser(null);
       setResult(null);
+      pendingCancellation.current = null;
+      setCancelPrompt(null);
       setScreen("auth");
     };
     checkSession();
@@ -934,7 +979,7 @@ function App() {
   };
 
   return (
-    <div className={`app-shell${sidebar.open ? " sidebar-open" : ""}`}>
+    <div className={`app-shell${sidebar.open ? " sidebar-open" : ""}${sidebar.pinned ? " sidebar-pinned" : ""}`}>
       <aside
         className="sidebar"
         id="app-sidebar"
@@ -1009,15 +1054,17 @@ function App() {
             <button
               className="icon-button menu-button"
               type="button"
-              aria-label={sidebar.open ? "메뉴 닫기" : "메뉴 열기"}
+              aria-label={sidebar.pinned ? "사이드바 고정 해제" : "사이드바 고정"}
               aria-expanded={sidebar.open}
+              aria-pressed={sidebar.pinned}
               aria-controls="app-sidebar"
-              onClick={() => sidebar.setOpen((open) => !open)}
+              title={sidebar.pinned ? "사이드바 고정 해제" : "사이드바 고정"}
+              onClick={sidebar.togglePin}
               onPointerEnter={(e) => {
                 if (e.pointerType === "mouse") sidebar.show(); // 터치는 클릭으로만 연다
               }}
               onPointerLeave={(e) => {
-                if (e.pointerType === "mouse") sidebar.hideSoon();
+                if (e.pointerType === "mouse") sidebar.leaveButton();
               }}
             >
               <SidebarIcon />
@@ -1256,6 +1303,7 @@ function App() {
                             offline={offlineDemo}
                             reviewRequestedAt={reviewRequestedAt}
                             onStatus={setSubscriptionStatus}
+                            onCancelVisit={(target) => { pendingCancellation.current = { sub: target, left: false }; }}
                             onKind={setSubscriptionKind}
                             onRemoveManual={removeManualSubscription}
                             onConfirmed={(next, target) => {
@@ -1367,6 +1415,17 @@ function App() {
           )}
         </div>
       </main>
+      {cancelPrompt && (
+        <CancelConfirmation
+          sub={cancelPrompt}
+          onClose={() => setCancelPrompt(null)}
+          onConfirm={async () => {
+            const saved = await setSubscriptionStatus(cancelPrompt, "cancelled");
+            if (saved) setCancelPrompt(null);
+            return saved;
+          }}
+        />
+      )}
       <AlertsDrawer
         open={alertsOpen}
         alerts={alerts}
@@ -2254,7 +2313,7 @@ const CANCEL_PLACE = {
   share: "공유 구독 대행사",
 };
 
-function CancelAction({ cancel }) {
+function CancelAction({ cancel, onVisit }) {
   if (!cancel) return <span className="no-action">해지 경로 준비 중</span>;
   if (!cancel.url)
     return (
@@ -2265,17 +2324,42 @@ function CancelAction({ cancel }) {
     );
   return (
     <span className="cancel-wrap">
-      <a href={cancel.url} target="_blank" rel="noreferrer" className="cancel-link">
+      <a href={cancel.url} target="_blank" rel="noreferrer" className="cancel-link" onClick={onVisit}>
         해지하러 가기 <span>↗</span>
       </a>
     </span>
   );
 }
 
+function CancelConfirmation({ sub, onClose, onConfirm }) {
+  const dialog = useRef(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+  return (
+    <dialog ref={dialog} className="cancel-confirmation" aria-labelledby="cancel-confirmation-title"
+      onCancel={(event) => { event.preventDefault(); if (!saving) onClose(); }}>
+      <h2 id="cancel-confirmation-title">{sub.service || sub.merchant} 해지를 완료하셨나요?</h2>
+      <p>서비스에서 실제로 해지를 완료했다면 돈구마에도 표시할 수 있어요.</p>
+      {error && <p role="alert">저장하지 못했어요. 연결을 확인하고 다시 시도해 주세요.</p>}
+      <div className="cancel-confirmation-actions">
+        <button type="button" className="ghost-button" disabled={saving} onClick={onClose}>아직이에요</button>
+        <button type="button" className="refresh-button primary-button" disabled={saving} onClick={async () => {
+          setSaving(true);
+          setError(!(await onConfirm()));
+          setSaving(false);
+        }}>해지했어요</button>
+      </div>
+    </dialog>
+  );
+}
+
 // 확인하러 가기로 들어온 뒤 화면이 자리 잡고 나서 펼쳐야, 원래 접혀 있던 줄이 열리는 게 보인다
 const REVIEW_OPEN_DELAY_MS = 300;
 
-function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, offline, reviewRequestedAt = 0 }) {
+function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, onCancelVisit, offline, reviewRequestedAt = 0 }) {
   const [open, setOpen] = useState(false);
   const [everOpened, setEverOpened] = useState(false); // 한 번 열면 닫을 때도 내용을 남겨 두어 부드럽게 접는다
   const [reviewOpen, setReviewOpen] = useState(false); // 출처 확인 줄: 해지 칸 버튼을 누르면 후보 고르기가 내려온다
@@ -2340,7 +2424,7 @@ function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, offl
         </div>
         <div className="row-action">
           {confirmed ? (
-            <CancelAction cancel={sub.cancel} />
+            <CancelAction cancel={sub.cancel} onVisit={() => onCancelVisit(sub)} />
           ) : (
             <button
               type="button"

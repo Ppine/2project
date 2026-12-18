@@ -180,6 +180,8 @@ const countsTowardTotal = (s) =>
   s.status === "active" || (s.status === "lapsed" && s.missed_cycles < 2);
 // 구독 합계에는 고정 지출과 아직 내지 않는 무료 체험을 넣지 않는다
 const inTotal = (s) => s.kind !== "fixed" && !s.trial && countsTowardTotal(s);
+// 결제가 두 번 이상 빠진 구독: 이미 해지했을 가능성이 커서 "이미 해지함"을 먼저 보여 준다
+const isEnded = (s) => s.status === "lapsed" && s.missed_cycles >= 2;
 
 function duplicateAlertsLocal(subscriptions) {
   const active = subscriptions.filter(
@@ -565,6 +567,7 @@ function App() {
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [undo, setUndo] = useState(null); // "이미 해지함" 직후 알림에서 되돌릴 구독 {sub, notice}
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [cancelPrompt, setCancelPrompt] = useState(null);
   const pendingCancellation = useRef(null);
@@ -791,6 +794,14 @@ function App() {
       setError(e.message);
       return false;
     }
+  }
+
+  // 목록 줄의 "이미 해지함": 확인 창 없이 바로 표시하고, 알림에서 되돌릴 수 있게 한다
+  async function markAlreadyCancelled(sub) {
+    if (!(await setSubscriptionStatus(sub, "cancelled"))) return;
+    const message = `${sub.service || sub.merchant}을(를) 해지로 표시했어요.`;
+    setNotice(message);
+    setUndo({ sub, notice: message });
   }
 
   // 구독 ↔ 고정 지출로 옮기기
@@ -1180,6 +1191,19 @@ function App() {
             <div className="error-panel offline-panel" role="status">
               <b>알림</b>
               <span>{notice}</span>
+              {undo && undo.notice === notice && (
+                <button
+                  type="button"
+                  onClick={async () => {
+                    if (await setSubscriptionStatus(undo.sub, "active")) {
+                      setUndo(null);
+                      setNotice("");
+                    }
+                  }}
+                >
+                  되돌리기
+                </button>
+              )}
               <button type="button" onClick={() => setNotice("")}>
                 닫기
               </button>
@@ -1308,6 +1332,8 @@ function App() {
                                   onVisit={() => {
                                     pendingCancellation.current = { sub, left: false };
                                   }}
+                                  onDone={() => markAlreadyCancelled(sub)}
+                                  doneFirst={isEnded(sub)}
                                 />
                               ) : (
                                 <button type="button" className="ghost-button" onClick={reviewSubscriptions}>
@@ -1381,6 +1407,7 @@ function App() {
                             reviewRequestedAt={reviewRequestedAt}
                             focused={page === "subscriptions" && routeItem === itemKey(sub)}
                             onStatus={setSubscriptionStatus}
+                            onAlreadyCancelled={markAlreadyCancelled}
                             onCancelVisit={(target) => { pendingCancellation.current = { sub: target, left: false }; }}
                             onKind={setSubscriptionKind}
                             onRemoveManual={removeManualSubscription}
@@ -2521,20 +2548,45 @@ const CANCEL_PLACE = {
   share: "공유 구독 대행사",
 };
 
-function CancelAction({ cancel, onVisit }) {
-  if (!cancel) return <span className="no-action">해지 경로 준비 중</span>;
-  if (!cancel.url)
+// 해지 칸: "해지하러 가기"와 "이미 해지함"을 함께 둔다. 결제가 끊긴 구독(doneFirst)은 이미 해지했을 가능성이 커서 순서를 바꾼다.
+function CancelAction({ cancel, onVisit, onDone, doneFirst }) {
+  const done = onDone && (
+    <button type="button" className={doneFirst ? "cancel-link" : "already-cancelled"} onClick={onDone}>
+      이미 해지함
+    </button>
+  );
+  if (!cancel)
     return (
-      <span className="cancel-app" title={cancel.steps}>
-        앱에서 해지
-        <small>웹 해지 불가 · 상세에서 방법 보기</small>
+      <span className="cancel-wrap">
+        <span className="no-action">해지 경로 준비 중</span>
+        {done}
       </span>
     );
+  if (!cancel.url)
+    return (
+      <span className="cancel-wrap">
+        <span className="cancel-app" title={cancel.steps}>
+          앱에서 해지
+          <small>웹 해지 불가 · 상세에서 방법 보기</small>
+        </span>
+        {done}
+      </span>
+    );
+  const visit = (
+    <a
+      href={cancel.url}
+      target="_blank"
+      rel="noreferrer"
+      className={doneFirst ? "cancel-secondary" : "cancel-link"}
+      onClick={onVisit}
+    >
+      해지하러 가기 <span>↗</span>
+    </a>
+  );
   return (
     <span className="cancel-wrap">
-      <a href={cancel.url} target="_blank" rel="noreferrer" className="cancel-link" onClick={onVisit}>
-        해지하러 가기 <span>↗</span>
-      </a>
+      {doneFirst ? done : visit}
+      {doneFirst ? visit : done}
     </span>
   );
 }
@@ -2567,7 +2619,7 @@ function CancelConfirmation({ sub, onClose, onConfirm }) {
 // 확인하러 가기로 들어온 뒤 화면이 자리 잡고 나서 펼쳐야, 원래 접혀 있던 줄이 열리는 게 보인다
 const REVIEW_OPEN_DELAY_MS = 300;
 
-function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, onCancelVisit, offline, reviewRequestedAt = 0, focused = false }) {
+function Subscription({ sub, onConfirmed, onStatus, onAlreadyCancelled, onKind, onRemoveManual, onCancelVisit, offline, reviewRequestedAt = 0, focused = false }) {
   const rowRef = useRef(null);
   const [open, setOpen] = useState(focused); // 소비 분석의 "구독 상세 보기"로 오면 펼친 채로 시작한다
   const [everOpened, setEverOpened] = useState(focused); // 한 번 열면 닫을 때도 내용을 남겨 두어 부드럽게 접는다
@@ -2636,8 +2688,14 @@ function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, onCa
         </div>
         <div className="row-action">
           {confirmed ? (
-            <CancelAction cancel={sub.cancel} onVisit={() => onCancelVisit(sub)} />
+            <CancelAction
+              cancel={sub.cancel}
+              onVisit={() => onCancelVisit(sub)}
+              onDone={() => onAlreadyCancelled(sub)}
+              doneFirst={isEnded(sub)}
+            />
           ) : (
+            <span className="cancel-wrap">
             <button
               type="button"
               className={`cancel-pending${reviewOpen ? " open" : ""}`}
@@ -2651,6 +2709,10 @@ function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, onCa
                 <path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
             </button>
+            <button type="button" className="already-cancelled" onClick={() => onAlreadyCancelled(sub)}>
+              이미 해지함
+            </button>
+            </span>
           )}
         </div>
       </div>
@@ -2803,7 +2865,7 @@ function SubscriptionDetail({ sub, onStatus, onKind, onRemoveManual, onConfirmed
             </button>
           )}
           <button type="button" className="ghost-button" onClick={() => onStatus(sub, "cancelled")}>
-            해지했어요
+            이미 해지함
           </button>
         </div>
       </div>

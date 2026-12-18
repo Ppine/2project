@@ -180,8 +180,6 @@ const countsTowardTotal = (s) =>
   s.status === "active" || (s.status === "lapsed" && s.missed_cycles < 2);
 // 구독 합계에는 고정 지출과 아직 내지 않는 무료 체험을 넣지 않는다
 const inTotal = (s) => s.kind !== "fixed" && !s.trial && countsTowardTotal(s);
-// 결제가 두 번 이상 빠진 구독: 이미 해지했을 가능성이 커서 "이미 해지함"을 먼저 보여 준다
-const isEnded = (s) => s.status === "lapsed" && s.missed_cycles >= 2;
 
 function duplicateAlertsLocal(subscriptions) {
   const active = subscriptions.filter(
@@ -1333,7 +1331,6 @@ function App() {
                                     pendingCancellation.current = { sub, left: false };
                                   }}
                                   onDone={() => markAlreadyCancelled(sub)}
-                                  doneFirst={isEnded(sub)}
                                 />
                               ) : (
                                 <button type="button" className="ghost-button" onClick={reviewSubscriptions}>
@@ -2548,10 +2545,10 @@ const CANCEL_PLACE = {
   share: "공유 구독 대행사",
 };
 
-// 해지 칸: "해지하러 가기"와 "이미 해지함"을 함께 둔다. 결제가 끊긴 구독(doneFirst)은 이미 해지했을 가능성이 커서 순서를 바꾼다.
-function CancelAction({ cancel, onVisit, onDone, doneFirst }) {
+// 해지 칸: 위에 "해지하러 가기"(메인), 아래에 "이미 해지함"을 어느 줄에서나 같은 모양으로 둔다.
+function CancelAction({ cancel, onVisit, onDone }) {
   const done = onDone && (
-    <button type="button" className={doneFirst ? "cancel-link" : "already-cancelled"} onClick={onDone}>
+    <button type="button" className="already-cancelled" onClick={onDone}>
       이미 해지함
     </button>
   );
@@ -2572,21 +2569,12 @@ function CancelAction({ cancel, onVisit, onDone, doneFirst }) {
         {done}
       </span>
     );
-  const visit = (
-    <a
-      href={cancel.url}
-      target="_blank"
-      rel="noreferrer"
-      className={doneFirst ? "cancel-secondary" : "cancel-link"}
-      onClick={onVisit}
-    >
-      해지하러 가기 <span>↗</span>
-    </a>
-  );
   return (
     <span className="cancel-wrap">
-      {doneFirst ? done : visit}
-      {doneFirst ? visit : done}
+      <a href={cancel.url} target="_blank" rel="noreferrer" className="cancel-link" onClick={onVisit}>
+        해지하러 가기 <span>↗</span>
+      </a>
+      {done}
     </span>
   );
 }
@@ -2692,7 +2680,6 @@ function Subscription({ sub, onConfirmed, onStatus, onAlreadyCancelled, onKind, 
               cancel={sub.cancel}
               onVisit={() => onCancelVisit(sub)}
               onDone={() => onAlreadyCancelled(sub)}
-              doneFirst={isEnded(sub)}
             />
           ) : (
             <span className="cancel-wrap">

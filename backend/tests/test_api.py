@@ -124,6 +124,22 @@ def test_revoked_token_rejected(anon, token):
     assert anon.get("/api/subscriptions/", HTTP_AUTHORIZATION=f"Bearer {token}").status_code == 401
 
 
+def test_confirm_token_permissions_and_scope(client, anon, user, token, app_auth):
+    upload(client, DEMO_CSV.name, DEMO_CSV.read_bytes())
+    row = Transaction.objects.filter(owner=user).first()
+    _, raw = AgentToken.issue(user, "confirm", AgentToken.CONFIRM)
+    auth = {"HTTP_AUTHORIZATION": f"Bearer {raw}"}
+    payload = {"merchant": row.merchant, "amount": row.amount, "service": "확인 서비스"}
+    assert anon.get("/api/subscriptions/", **auth).status_code == 200
+    assert anon.post("/api/merchant-aliases/", payload, format="json", HTTP_AUTHORIZATION=f"Bearer {token}").status_code == 403
+    assert anon.post("/api/merchant-aliases/", payload, format="json", **app_auth).status_code == 403
+    assert anon.post("/api/merchant-aliases/", {"merchant": row.merchant, "service": "확인"}, format="json", **auth).status_code == 400
+    assert anon.post("/api/merchant-aliases/", {**payload, "merchant": "없는 가맹점"}, format="json", **auth).status_code == 404
+    assert anon.post("/api/merchant-aliases/", payload, format="json", **auth).status_code == 200
+    assert anon.delete("/api/merchant-aliases/", **auth).status_code == 403
+    assert anon.delete("/api/statements/", **auth).status_code == 403
+
+
 def test_subscriptions_with_token(client, token):
     upload(client, DEMO_CSV.name, DEMO_CSV.read_bytes())
     response = client.get("/api/subscriptions/", HTTP_AUTHORIZATION=f"Bearer {token}")

@@ -16,9 +16,9 @@ from analysis.parsers import UnsupportedFormat, parse_statement
 
 from datetime import date
 
-from .models import (ManualSubscription, MerchantAlias, ServiceFee, Statement, SubscriptionKind, SubscriptionState,
+from .models import (AgentToken, ManualSubscription, MerchantAlias, ServiceFee, Statement, SubscriptionKind, SubscriptionState,
                      Transaction)
-from .permissions import DashboardPermission, IsAppToken
+from .permissions import DashboardPermission, IsAppToken, MerchantAliasPermission
 
 NO_TRANSACTIONS = {"error": "no_transactions", "detail": "아직 수집된 결제 내역이 없습니다."}
 
@@ -314,6 +314,7 @@ class MerchantAliasView(DashboardView):
     """사용자가 불분명 결제의 실제 서비스를 확인해 준다. 다음 분석부터 그 서비스로 확정된다."""
 
     parser_classes = [JSONParser]
+    permission_classes = [MerchantAliasPermission]
 
     def post(self, request):
         merchant = str(request.data.get("merchant", "")).strip()
@@ -324,9 +325,18 @@ class MerchantAliasView(DashboardView):
                 amount = int(str(amount).replace(",", ""))
             except ValueError:
                 amount = "invalid"
-        if not merchant or not service or amount == "invalid":
+        if not merchant or not service or len(service) > 100 or amount == "invalid":
             return Response({"error": "bad_request", "detail": "merchant, service 와 amount(정수, 선택)가 필요합니다."},
                             status.HTTP_400_BAD_REQUEST)
+
+        if isinstance(request.auth, AgentToken):
+            if amount is None or amount <= 0:
+                return Response({"error": "amount_required", "detail": "에이전트의 서비스 확인에는 결제 금액이 필요합니다."},
+                                status.HTTP_400_BAD_REQUEST)
+            if not Transaction.objects.filter(owner=request.user, cleaned_merchant=clean_merchant(merchant),
+                                              amount=amount).exists():
+                return Response({"error": "not_found", "detail": "해당 가맹점과 금액의 결제 내역이 없습니다."},
+                                status.HTTP_404_NOT_FOUND)
 
         MerchantAlias.objects.update_or_create(
             owner=request.user, cleaned_merchant=clean_merchant(merchant), amount=amount,

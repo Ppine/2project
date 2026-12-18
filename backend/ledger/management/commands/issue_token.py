@@ -10,7 +10,7 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("name", nargs="?", default="claude-desktop")
-        parser.add_argument("--scope", choices=[AgentToken.READ, AgentToken.APP], default=AgentToken.READ)
+        parser.add_argument("--scope", choices=[AgentToken.READ, AgentToken.CONFIRM, AgentToken.APP], default=AgentToken.READ)
         parser.add_argument("--user", required=True, help="토큰 주인 계정 (아이디)")
 
     def handle(self, *args, name, scope, user, **options):

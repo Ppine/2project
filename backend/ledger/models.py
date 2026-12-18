@@ -265,8 +265,9 @@ class AgentToken(models.Model):
     """
 
     READ = "read"
+    CONFIRM = "confirm"
     APP = "app"
-    SCOPES = [(READ, "읽기 전용"), (APP, "앱 (읽기 + 알림 전송)")]
+    SCOPES = [(READ, "읽기 전용"), (CONFIRM, "읽기 + 서비스 확인 저장"), (APP, "앱 (읽기 + 알림 전송)")]
 
     # 데이터 주인. 모든 조회는 owner 로 걸러서 다른 사용자의 데이터가 섞이지 않게 한다.
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")

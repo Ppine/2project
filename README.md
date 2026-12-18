@@ -55,7 +55,7 @@ MCP 도구(예시, 확정 전): `list_subscriptions`, `explain_charge`, `find_le
 
 - 카드번호·계좌번호·금융사 로그인 정보는 저장하지 않는다.
 - 외부 LLM에는 가맹점명·금액·날짜만 보낸다. 단, 사용자가 은행·카드앱 캡처 이미지를 올리면 거래를 읽기 위해 이미지 전체를 LLM(기본 Gemini, `LLM_PROVIDER=anthropic` 이면 Claude)으로 보낸다. 캡처에 찍힌 잔액·계좌번호도 함께 넘어가므로, 이미지 업로드는 사용자가 직접 고른 경우에만 쓰고 CSV 업로드를 기본으로 안내한다.
-- 에이전트는 사용자가 발급한 토큰으로 읽기 전용 접근만 한다.
+- 에이전트의 기본 토큰은 읽기 전용이다. 별도로 발급한 confirm 토큰은 사용자가 확인한 서비스 매핑 저장도 허용한다.
 - 명세서·구독 정보는 사용자마다 따로 저장하고, 다른 사용자의 데이터와 섞지 않는다.
 
 ## 기획 문서
@@ -159,6 +159,8 @@ PR 을 올리기 전에 두 명령이 모두 통과하는지 확인해 주세요
 
 토큰 발급 방법은 팀 내부 안내를 따릅니다. 토큰은 발급할 때 한 번만 출력되므로 바로 복사해 두세요.
 
+서비스 확인 저장을 사용하려면 백엔드 디렉터리에서 `../.venv/bin/python manage.py issue_token --user <아이디> --scope confirm`으로 별도 토큰을 발급해 설정하세요. 기본 read 토큰은 저장할 수 없습니다. confirm 토큰도 매핑 삭제나 다른 데이터 변경은 할 수 없습니다.
+
 Claude Desktop의 `claude_desktop_config.json`에 추가 (경로는 본인 환경에 맞게):
 
 ```json
@@ -179,4 +181,6 @@ Claude Desktop의 `claude_desktop_config.json`에 추가 (경로는 본인 환�
 | MCP 도구 | 역할 |
 | --- | --- |
 | `list_subscriptions()` | 구독 목록, 월 합계, 다음 결제일 |
+| `get_alerts()` | 현재 분석된 알림 (웹에서 닫은 알림 포함 가능) |
 | `explain_charge(merchant, amount)` | 결제 한 건의 실제 서비스 후보 + 신뢰도 + 근거 |
+| `confirm_service(merchant, service, amount)` | 사용자 확인 후 동일 가맹점·금액의 매핑 저장. confirm 토큰 필요 |

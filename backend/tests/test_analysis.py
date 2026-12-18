@@ -63,6 +63,51 @@ def test_parser_reads_card_file_with_preamble_and_summary_row():
     ]
 
 
+# --- 해외(외화) 결제: 환율로 금액이 매달 달라진다 ---
+
+
+def _fx_monthly(merchant, amounts, first=date(2026, 6, 15), gaps=None):
+    day, txs = first, []
+    for i, amount in enumerate(amounts):
+        txs.append(Transaction(day, merchant, amount))
+        day += timedelta(days=(gaps or [30] * len(amounts))[i])
+    return txs
+
+
+def test_foreign_monthly_with_changing_amounts_is_one_subscription():
+    # 가상의 해외 서비스: 환율로 금액이 ±7% 안에서 흔들리고 승인일이 24~36일 간격으로 밀린다
+    txs = _fx_monthly("FAKEAI* PLUS SUB", [31000, 33000, 29800, 31900, 30500, 32100], gaps=[24, 36, 31, 30, 31, 30])
+    found = detect_subscriptions(txs)
+    assert len(found) == 1
+    assert found[0].cycle == "monthly" and found[0].variable_amount and len(found[0].charges) == 6
+    assert len(found[0].price_history) == 1  # 환율 변동은 요금 변경이 아니다
+
+
+def test_foreign_changing_amounts_make_no_price_change_alert(fees):
+    txs = _fx_monthly("FAKEAI* PLUS SUB", [31000, 33000, 29800, 31900, 30500, 32100])
+    result = analyze(txs, fees)
+    assert len(result["subscriptions"]) == 1
+    assert not [a for a in result["alerts"] if a["type"] == "price_change"]
+
+
+def test_changing_amounts_without_foreign_signal_are_not_a_subscription():
+    # 한글 가맹점은 금액이 달라지면 구독이 아니다 (편의점·식당처럼 우연히 한 달 간격이 되는 소비)
+    assert detect_subscriptions(_fx_monthly("가상식당", [31000, 33000, 29800, 31900, 30500, 32100])) == []
+
+
+def test_foreign_amounts_beyond_ten_percent_are_not_grouped():
+    assert detect_subscriptions(_fx_monthly("FAKESHOP* ORDER", [10000, 15000, 22000, 9000, 30000])) == []
+
+
+def test_foreign_needs_three_charges():
+    assert detect_subscriptions(_fx_monthly("FAKEAI* PLUS SUB", [31000, 32000])) == []
+
+
+def test_exact_amount_foreign_subscription_unchanged():
+    found = detect_subscriptions(_fx_monthly("FAKEAI* PLUS SUB", [14900] * 4, gaps=[30, 31, 30, 31]))
+    assert len(found) == 1 and not found[0].variable_amount
+
+
 # --- 가맹점 정제 ---
 
 
@@ -192,8 +237,8 @@ def test_cancel_info_by_payment_channel(demo_transactions, fees):
     subs = {s["service"]: s for s in analyze(demo_transactions, fees)["subscriptions"]}
     assert subs["Speak"]["cancel"]["via"] == "google_play"
     assert subs["iCloud+"]["cancel"]["via"] == "app_store"
-    assert subs["Netflix"]["cancel"] == {"via": "web", "url": "https://help.netflix.com/en/node/407",
-                                         "host": "help.netflix.com", "verified": True, "steps": None}
+    assert subs["Netflix"]["cancel"] == {"via": "web", "url": "https://www.netflix.com/account/membership/cancel",
+                                         "host": "www.netflix.com", "verified": True, "steps": None}
     assert subs["Speak"]["cancel"]["host"] == "play.google.com"
     assert subs["Speak"]["cancel"]["steps"]
 

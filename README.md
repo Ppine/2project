@@ -133,6 +133,8 @@ npm run dev        # http://localhost:5173
 
 형식별 시연 파일 8개(카드 1장, 카드 3장, 카드+계좌이체, 은행앱 캡처 이미지)는 [data/samples](data/samples/README.md)에 있습니다. 파일마다 확인할 거리를 적어 두었습니다. 이미지는 `GEMINI_API_KEY`가 있어야 읽힙니다.
 
+은행 거래내역 가상 파일은 [data/bank_formats_v2](data/bank_formats_v2/README.md)에 있습니다. 확인된 과거 샘플의 CSV·XLS·XLSX 양식을 지원하며 모든 금융사의 최신 내보내기 형식을 보장하지는 않습니다. 은행 파서 및 기간 저장을 쓰려면 변경된 `requirements.txt`를 설치하고 `migrate`를 실행하세요.
+
 ### 6. 자동 테스트
 
 ```bash

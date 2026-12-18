@@ -19,6 +19,9 @@ class Statement(models.Model):
     owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     filename = models.CharField(max_length=255)
     uploaded_at = models.DateTimeField(auto_now_add=True)
+    coverage_start = models.DateField(null=True, blank=True)
+    coverage_end = models.DateField(null=True, blank=True)
+    coverage_basis = models.CharField(max_length=10, blank=True)  # reported(조회 기간) | observed(거래 날짜)
 
     class Meta:
         ordering = ["-uploaded_at", "-id"]
@@ -31,8 +34,9 @@ class Statement(models.Model):
             "filename": self.filename,
             "uploaded_at": self.uploaded_at.isoformat(),
             "transactions": span["count"],
-            "period_start": span["start"].isoformat() if span["start"] else None,
-            "period_end": span["end"].isoformat() if span["end"] else None,
+            "period_start": (self.coverage_start or span["start"]).isoformat() if self.coverage_start or span["start"] else None,
+            "period_end": (self.coverage_end or span["end"]).isoformat() if self.coverage_end or span["end"] else None,
+            "period_basis": self.coverage_basis or "observed",
         }
 
 
@@ -87,7 +91,9 @@ class Transaction(models.Model):
 
         결제 알림은 일부 카드만 들어오므로 알림 날짜로는 다른 구독의 결제 누락을 판단하지 않는다.
         """
-        return cls.objects.filter(owner=owner, source=cls.UPLOAD).aggregate(end=models.Max("date"))["end"]
+        transaction_end = cls.objects.filter(owner=owner, source=cls.UPLOAD).aggregate(end=models.Max("date"))["end"]
+        statement_end = Statement.objects.filter(owner=owner).aggregate(end=models.Max("coverage_end"))["end"]
+        return max((d for d in (transaction_end, statement_end) if d), default=None)
 
     @classmethod
     def all_parsed(cls, owner) -> list[ParsedTransaction]:

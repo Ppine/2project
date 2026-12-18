@@ -28,17 +28,18 @@ def transactions(scenario):
     result = []
     for month in range(6, 12):
         netflix = 13500 if scenario == "b" and month < 9 else 17000
-        events = [(1, "급여", 1_800_000, "입금"), (3, "NETFLIX.COM", netflix, "출금"),
-                  (8, "가상 카페", 4500 + month * 100, "출금"),
-                  (15, "GOOGLE*YOUTUBE", 14900, "출금"), (22, "PAYPAL *SPOTIFY", 11990, "출금")]
+        events = [(1, "급여", 1_800_000, "입금", "입금"), (3, "NETFLIX.COM", netflix, "출금", "체크카드"),
+                  (8, "가상 카페", 4500 + month * 100, "출금", "체크카드"),
+                  (15, "GOOGLE*YOUTUBE", 14900, "출금", "체크카드"),
+                  (22, "PAYPAL *SPOTIFY", 11990, "출금", "전자금융")]
         if scenario == "b":
-            events.append((26, "NICE페이", 9900, "출금"))
-        for day, name, amount, direction in events:
+            events.append((26, "NICE페이", 9900, "출금", "자동이체"))
+        for day, name, amount, direction, kind in events:
             balance += amount if direction == "입금" else -amount
             result.append({"date": datetime(2026, month, day, 12, 30), "name": name, "amount": amount,
                            "in": amount if direction == "입금" else 0,
                            "out": amount if direction == "출금" else 0,
-                           "direction": direction, "balance": balance})
+                           "direction": direction, "kind": kind, "balance": balance})
     return list(reversed(result))
 
 
@@ -46,10 +47,12 @@ def row_for(profile, index, tx):
     d = tx["date"]
     stamp = d.strftime("%Y.%m.%d %H:%M:%S")
     name, debit, credit, balance = tx["name"], tx["out"], tx["in"], tx["balance"]
-    kind = "자동이체" if debit else "입금"
+    kind = tx["kind"]
     if profile == "nh_personal":
+        kind = "NH체크" if kind == "체크카드" else kind
         return ["", index, d.strftime("%Y/%m/%d\n%H:%M:%S"), debit or "", credit or "", balance, kind, name, "", ""]
     if profile == "nh_business":
+        kind = "NH체크" if kind == "체크카드" else kind
         return [index, d.strftime("%Y/%m/%d"), debit or "", credit or "", balance, kind, name, "", d.strftime("%H:%M:%S"), ""]
     if profile == "shinhan_personal":
         return [d.strftime("%Y-%m-%d"), d.strftime("%H:%M:%S"), kind, debit, credit, name, balance, ""]
@@ -73,7 +76,7 @@ def main():
         for scenario in ("a", "b"):
             output = OUT / f"{profile}_{scenario}.csv"
             with output.open("w", encoding="utf-8-sig", newline="") as stream:
-                writer = csv.writer(stream)
+                writer = csv.writer(stream, lineterminator="\n")
                 # 내용은 가상 표시와 공백으로 대체한다. 원본 서식·계좌 정보는 복사하지 않는다.
                 if header_row > 1:
                     writer.writerow(["가상 거래내역 예시 (실제 은행 발급 문서 아님)"])

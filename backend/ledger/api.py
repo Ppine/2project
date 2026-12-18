@@ -2,6 +2,7 @@ from collections import Counter
 from datetime import datetime, timezone
 
 from django.db import IntegrityError, transaction
+from django.db.models import Min
 from rest_framework import status
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
@@ -93,7 +94,16 @@ class StatementUploadView(DashboardView):
             # 있어 건수로 비교한다: 이미 2건 있고 새 명세서에 3건 있으면 1건만 더한다.
             existing = Counter(
                 t.dedupe_key() for t in Transaction.objects.filter(owner=owner, source=Transaction.UPLOAD))
-            statement = Statement.objects.create(owner=owner, filename=upload.name)
+            previous_end = Transaction.coverage_end(owner)
+            previous_start_values = (
+                Statement.objects.filter(owner=owner).aggregate(start=Min("coverage_start"))["start"],
+                Transaction.objects.filter(owner=owner, source=Transaction.UPLOAD).aggregate(start=Min("date"))["start"],
+            )
+            previous_start = min((d for d in previous_start_values if d), default=None)
+            statement = Statement.objects.create(owner=owner, filename=upload.name,
+                                                 coverage_start=getattr(parsed, "period_start", None),
+                                                 coverage_end=getattr(parsed, "period_end", None),
+                                                 coverage_basis=getattr(parsed, "period_basis", ""))
             new_rows = []
             for t in parsed:
                 row = Transaction.from_parsed(t, owner=owner, statement=statement, source=Transaction.UPLOAD)
@@ -103,7 +113,10 @@ class StatementUploadView(DashboardView):
                 else:
                     new_rows.append(row)
             Transaction.objects.bulk_create(new_rows)
-            if not new_rows:  # 이미 올린 내용뿐이면 목록에 빈 명세서를 남기지 않는다
+            # 신규 출금이 없어도 명세서가 더 늦은 기간을 덮으면 기간 정보를 보존한다.
+            extended_coverage = ((statement.coverage_end and (previous_end is None or statement.coverage_end > previous_end))
+                                 or (statement.coverage_start and (previous_start is None or statement.coverage_start < previous_start)))
+            if not new_rows and not extended_coverage:
                 statement.delete()
 
         result = _analysis(owner, infer=True)

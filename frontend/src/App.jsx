@@ -715,7 +715,7 @@ function App() {
         added += last.statement.added;
       } catch (e) {
         failed.push(
-          `${file.name}: ${e instanceof TypeError ? "백엔드에 연결하지 못했어요. 서버가 켜져 있는지 확인해 주세요." : e.message}`,
+          `${file.name}: ${e instanceof TypeError ? "백엔드에 연결하지 못했어요. 서버가 켜져 있는지 확인해 주세요." : e.data?.error === "unsupported_format" && !e.data?.llm_quota_exceeded && e.data?.reason ? e.data.reason : e.message}`,
         );
       }
     }
@@ -1704,7 +1704,7 @@ function UploadButton({ loading, onFiles, primary }) {
     >
       <input
         type="file"
-        accept=".csv,.png,.jpg,.jpeg,.webp,.heic"
+        accept=".csv,.xls,.xlsx,.png,.jpg,.jpeg,.webp,.heic"
         multiple
         disabled={loading}
         onChange={(e) => {
@@ -2142,14 +2142,14 @@ function StatementsSection({ statements, offline, loading, onDelete, onFiles, on
         </div>
         {months > 0 && (
           <span className="list-count">
-            {fullDate(starts[0]).slice(0, 7)} ~ {fullDate(ends.at(-1)).slice(0, 7)} · {months}개월치
+            {fullDate(starts[0]).slice(0, 7)} ~ {fullDate(ends.at(-1)).slice(0, 7)} · 최대 {months}개월 범위
           </span>
         )}
       </div>
       {months > 0 && months < 12 && (
         <p className="coverage-tip">
-          정기 결제 주기를 정확히 판단하려면 <b>12개월치</b>를 권장해요. 지금은{" "}
-          {months}개월치예요. 연간 구독은 1년 이상 이력이 있어야 찾을 수 있어요.
+          정기 결제 주기를 정확히 판단하려면 <b>12개월치</b>를 권장해요. 현재 날짜 범위는{" "}
+          {months}개월이에요. 중간에 빠진 기간이 있을 수 있어요.
         </p>
       )}
       <div className="statement-panel">
@@ -2162,7 +2162,7 @@ function StatementsSection({ statements, offline, loading, onDelete, onFiles, on
               <div className="service-text">
                 <b>{s.filename}</b>
                 <small>
-                  {fullDate(s.period_start)} ~ {fullDate(s.period_end)} · 결제{" "}
+                  {s.period_basis === "reported" ? "명세서 조회 기간" : "확인된 거래 기간"} {fullDate(s.period_start)} ~ {fullDate(s.period_end)} · 지출{" "}
                   {s.transactions}건
                   {s.uploaded_at &&
                     ` · ${new Date(s.uploaded_at).toLocaleString("ko-KR", { dateStyle: "short", timeStyle: "short" })} 업로드`}
@@ -2273,7 +2273,7 @@ function Onboarding({ connecting, step, onConnect, onUpload, uploading, username
             </p>
           )}
           <p className="onboarding-privacy">
-            <span>⌑</span> 실제 금융 계정 연결 없이 가상 데이터로 먼저 둘러보거나, 내 명세서 파일(CSV·캡처)을 바로 올릴 수 있어요.
+            <span>⌑</span> 실제 금융 계정 연결 없이 가상 데이터로 먼저 둘러보거나, 내 명세서 파일(CSV·엑셀·캡처)을 바로 올릴 수 있어요.
           </p>
         </div>
         <div className="onboarding-art-wrap">

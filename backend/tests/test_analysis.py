@@ -94,6 +94,9 @@ def test_price_increase_merged_into_one_subscription(demo_transactions, fees):
     assert [h["amount"] for h in netflix["price_history"]] == [13500, 17000]
     assert netflix["amount"] == 17000
     assert netflix["charge_count"] == 6
+    # 구독료 추이 그래프가 쓰는 실제 결제 내역 (오래된 순)
+    assert [c["amount"] for c in netflix["charges"]] == [13500] * 3 + [17000] * 3
+    assert netflix["charges"][0]["date"] == "2026-05-03"
 
 
 def test_monthly_total_and_next_dates(demo_transactions, fees):

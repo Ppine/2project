@@ -67,6 +67,7 @@ def manual_entries(manual: list[dict], fees, today: date) -> list[dict]:
             "service": service, "plan": None, "merchant": service, "amount": amount, "cycle": m["cycle"],
             "monthly_amount": monthly, "next_payment_date": m["next_payment_date"].isoformat(),
             "first_charge_date": None, "last_charge_date": None, "charge_count": 0, "price_history": [],
+            "charges": [],
             "cancel": cancel, "status": "active", "status_changed_on": None, "missed_cycles": 0,
             "confidence": "high", "candidates": [{"service": service, "plan": None, "confidence": "high"}],
             "evidence": ["무료 체험 중 — 직접 추가" if m["is_trial"] else "직접 추가한 구독"],

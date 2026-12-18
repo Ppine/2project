@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import demoCsv from "../../data/demo_card_2026.csv?raw";
+import { fullDate, won } from "./format.js";
+import { itemKey } from "./trend.js";
+import TrendPanel from "./TrendPanel.jsx";
 
 const DEMO_FILENAME = "demo_card_2026.csv";
 const CYCLE_LABELS = { monthly: "월", yearly: "연" };
-const won = (n) => `${Number(n ?? 0).toLocaleString("ko-KR")}원`;
 const CURRENCY_MARKS = { USD: "$", EUR: "€", GBP: "£", JPY: "¥" };
 // 해외 결제는 원화 청구액 옆에 현지 금액을 (20$)처럼 붙인다. 요금표로 짐작한 값이면 "약"을 붙인다.
 function foreignLabel(foreign) {
@@ -283,6 +285,11 @@ function finalizeLocal(base) {
 function localEntry(fields) {
   const amount = fields.amount ?? 0;
   const cycle = fields.cycle ?? "monthly";
+  // 예시 항목의 결제 내역: 마지막 결제일에서 한 달씩 거슬러 올라간다 (결제일은 모두 28일 이전)
+  const charges = Array.from({ length: fields.charge_count ?? 0 }, (_, i) => {
+    const [y, m, d] = fields.last_charge_date.split("-").map(Number);
+    return { date: new Date(Date.UTC(y, m - fields.charge_count + i, d)).toISOString().slice(0, 10), amount };
+  });
   return {
     plan: null,
     cycle,
@@ -291,6 +298,7 @@ function localEntry(fields) {
     last_charge_date: null,
     charge_count: 0,
     price_history: [],
+    charges,
     confidence: "high",
     candidates: [{ service: fields.service, confidence: "high" }],
     evidence: [],
@@ -365,6 +373,7 @@ function makeLocalDemo(csv) {
         ),
         evidence: [`매월 ${charges.length}회 결제`],
         price_history: priceHistory,
+        charges: charges.map(({ date, amount }) => ({ date, amount })),
         plan: definition.plan,
         cancel: confidence === "high" ? cancel : null,
         status: "active",
@@ -435,7 +444,6 @@ const dateLabel = (value) => {
   const date = new Date(`${value}T00:00:00`);
   return `${date.getMonth() + 1}월 ${date.getDate()}일`;
 };
-const fullDate = (value) => (value ? value.replaceAll("-", ".") : "-");
 // ISO 시각을 사용자 기기 기준 날짜(YYYY.MM.DD)로
 const localDate = (iso) => {
   const d = new Date(iso);
@@ -481,23 +489,30 @@ const ACCOUNT_PAGE = { id: "account", label: "계정 관리" };
 const PAGES = [...NAV_ITEMS, ACCOUNT_PAGE];
 const PAGE_IDS = PAGES.map((item) => item.id);
 
-const pageFromHash = () => {
-  const id = window.location.hash.slice(1);
-  return PAGE_IDS.includes(id) ? id : PAGE_IDS[0];
+// 주소는 #페이지 또는 #페이지/구독. 예: #analysis/NETFLIX.COM-17000 은 소비 분석에서 그 구독만 본다.
+const routeFromHash = () => {
+  const [id, ...rest] = window.location.hash.slice(1).split("/");
+  let item = null;
+  try {
+    item = rest.length ? decodeURIComponent(rest.join("/")) : null;
+  } catch {
+    // 잘못 잘린 주소면 구독 선택 없이 페이지만 연다
+  }
+  return PAGE_IDS.includes(id) ? { page: id, item } : { page: PAGE_IDS[0], item: null };
 };
 
 // 주소의 해시(#subscriptions 등)가 현재 페이지다. 새로고침·뒤로 가기에도 그대로 유지된다.
 function usePage() {
-  const [page, setPage] = useState(pageFromHash);
+  const [route, setRoute] = useState(routeFromHash);
   useEffect(() => {
     const sync = () => {
-      setPage(pageFromHash());
+      setRoute(routeFromHash());
       window.scrollTo({ top: 0, behavior: "instant" });
     };
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
   }, []);
-  return page;
+  return route;
 }
 
 // 마우스가 왼쪽 가장자리나 사이드바 위에 있는 동안만 열린다. 지나가다 스친 정도로 닫히지 않게 조금 늦게 닫는다.
@@ -583,7 +598,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [connecting, setConnecting] = useState(false);
   const [connectStep, setConnectStep] = useState(0);
-  const page = usePage();
+  const { page, item: routeItem } = usePage();
   const sidebar = useHoverSidebar();
 
   // 서버 응답에 statements가 없으면(구독 상태 변경 등) 기존 목록을 유지한다.
@@ -935,17 +950,12 @@ function App() {
     return Number(b.amount ?? 0) - Number(a.amount ?? 0);
   });
   const cancelled = subscriptions.filter((s) => s.status === "cancelled");
-  // 요약 카드를 누르면 페이지를 바꾸지 않고 내 구독 섹션으로 스크롤한다 (UAT 19)
-  const scrollToSubscriptions = (event, flash = false) => {
+  // "구독 중" 카드를 누르면 페이지를 바꾸지 않고 내 구독 섹션으로 스크롤한다 (UAT 19)
+  const scrollToSubscriptions = (event) => {
     const target = document.getElementById("section-subscriptions");
     if (!target) return; // 다른 페이지에서는 링크(#subscriptions)로 이동
     event.preventDefault();
     target.scrollIntoView({ behavior: "smooth", block: "start" });
-    if (flash) {
-      target.classList.remove("flash");
-      void target.offsetWidth;
-      target.classList.add("flash");
-    }
   };
   const alertKey = (alert) =>
     [alert.type, alert.merchant, alert.service, alert.amount, alert.date, alert.message].join("|");
@@ -969,7 +979,6 @@ function App() {
       // 저장소를 사용할 수 없는 환경에서도 현재 화면에서는 숨긴다.
     }
   };
-  const needsReview = current.filter((s) => s.confidence !== "high").length;
   const statements = result?.statements ?? [];
   const onlyDemo =
     statements.length > 0 && statements.every((s) => s.filename === DEMO_FILENAME);
@@ -980,6 +989,7 @@ function App() {
   const goTo = (id) => {
     window.location.hash = id;
   };
+  const goToItem = (id, key) => goTo(key ? `${id}/${encodeURIComponent(key)}` : id);
   const reviewSubscriptions = () => {
     requestReview();
     goTo("subscriptions");
@@ -991,6 +1001,24 @@ function App() {
 
   return (
     <div className={`app-shell${sidebar.open ? " sidebar-open" : ""}${sidebar.pinned ? " sidebar-pinned" : ""}`}>
+      <button
+        className="icon-button menu-button"
+        type="button"
+        aria-label={sidebar.pinned ? "사이드바 고정 해제" : "사이드바 고정"}
+        aria-expanded={sidebar.open}
+        aria-pressed={sidebar.pinned}
+        aria-controls="app-sidebar"
+        title={sidebar.pinned ? "사이드바 고정 해제" : "사이드바 고정"}
+        onClick={sidebar.togglePin}
+        onPointerEnter={(e) => {
+          if (e.pointerType === "mouse") sidebar.show(); // 터치는 클릭으로만 연다
+        }}
+        onPointerLeave={(e) => {
+          if (e.pointerType === "mouse") sidebar.leaveButton();
+        }}
+      >
+        <SidebarIcon />
+      </button>
       <aside
         className="sidebar"
         id="app-sidebar"
@@ -1062,26 +1090,8 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <div className="topbar-left">
-            <button
-              className="icon-button menu-button"
-              type="button"
-              aria-label={sidebar.pinned ? "사이드바 고정 해제" : "사이드바 고정"}
-              aria-expanded={sidebar.open}
-              aria-pressed={sidebar.pinned}
-              aria-controls="app-sidebar"
-              title={sidebar.pinned ? "사이드바 고정 해제" : "사이드바 고정"}
-              onClick={sidebar.togglePin}
-              onPointerEnter={(e) => {
-                if (e.pointerType === "mouse") sidebar.show(); // 터치는 클릭으로만 연다
-              }}
-              onPointerLeave={(e) => {
-                if (e.pointerType === "mouse") sidebar.leaveButton();
-              }}
-            >
-              <SidebarIcon />
-            </button>
             <div className="breadcrumb">
-              내 금융 <span>/</span> {PAGES.find((item) => item.id === page).label}
+              <a href={`#${PAGE_IDS[0]}`} aria-label="돈구마 대시보드로">돈구마</a> <span>/</span> {PAGES.find((item) => item.id === page).label}
             </div>
           </div>
           <div className="top-actions">
@@ -1196,13 +1206,12 @@ function App() {
                   />
                 )}
 
-                {(page === "overview" || page === "analysis") && (
+                {page === "overview" && (
                   <section className="summary-grid" aria-label="구독 요약">
                     <a
                       className="summary-card summary-card-link primary-summary"
-                      href="#subscriptions"
-                      aria-label="내 구독 목록으로 이동"
-                      onClick={(e) => scrollToSubscriptions(e)}
+                      href="#analysis"
+                      aria-label="소비 분석으로 이동"
                     >
                       <div className="summary-label">
                         매달 나가는 구독료
@@ -1240,22 +1249,18 @@ function App() {
                     </a>
                     <a
                       className="summary-card summary-card-link coral-summary"
-                      href="#subscriptions"
-                      aria-label="확인할 구독을 목록 맨 위에서 보기"
-                      onClick={(e) => {
-                        requestReview();
-                        scrollToSubscriptions(e, true);
-                      }}
+                      href="#insights"
+                      aria-label="새로 확인할 알림으로 이동"
                     >
                       <div className="summary-label">
                         확인할 항목
                       </div>
                       <strong>
-                        {needsReview}
+                        {alerts.length}
                         <small>건</small>
                       </strong>
                       <div className="summary-foot">
-                        {needsReview ? "실제 서비스를 골라 주세요" : "모두 확인했어요"}
+                        {alerts.length ? "새 알림을 확인해 주세요" : "모두 확인했어요"}
                       </div>
                       <span className="summary-arrow" aria-hidden="true">→</span>
                     </a>
@@ -1263,7 +1268,44 @@ function App() {
                 )}
 
                 {showOn("analysis") && (
-                  <ShareAnalysis subscriptions={current} total={result.monthly_total} />
+                  <>
+                    {page === "analysis" && (
+                      <TrendPanel
+                        subscriptions={subscriptions}
+                        periodStart={statements.map((s) => s.period_start).filter(Boolean).sort()[0]}
+                        asOf={result.as_of}
+                        continues={countsTowardTotal}
+                        selectedKey={routeItem}
+                        onSelect={(key) => goToItem("analysis", key)}
+                        renderAction={(sub) =>
+                          sub.status === "cancelled" ? null : (
+                            <>
+                              <button type="button" className="ghost-button" onClick={() => goToItem("subscriptions", itemKey(sub))}>
+                                구독 상세 보기
+                              </button>
+                              {sub.confidence === "high" ? (
+                                <CancelAction
+                                  cancel={sub.cancel}
+                                  onVisit={() => {
+                                    pendingCancellation.current = { sub, left: false };
+                                  }}
+                                />
+                              ) : (
+                                <button type="button" className="ghost-button" onClick={reviewSubscriptions}>
+                                  실제 서비스 고르기
+                                </button>
+                              )}
+                            </>
+                          )
+                        }
+                      />
+                    )}
+                    <ShareAnalysis
+                      subscriptions={current}
+                      total={result.monthly_total}
+                      onSelect={(key) => goToItem("analysis", key)}
+                    />
+                  </>
                 )}
 
                 {showOn("subscriptions") && (
@@ -1318,6 +1360,7 @@ function App() {
                             sub={sub}
                             offline={offlineDemo}
                             reviewRequestedAt={reviewRequestedAt}
+                            focused={page === "subscriptions" && routeItem === itemKey(sub)}
                             onStatus={setSubscriptionStatus}
                             onCancelVisit={(target) => { pendingCancellation.current = { sub: target, left: false }; }}
                             onKind={setSubscriptionKind}
@@ -1853,7 +1896,7 @@ function shareItems(subscriptions) {
     .filter((s) => s.share != null)
     .sort((a, b) => b.share - a.share)
     .map((s) => ({
-      key: `${s.merchant}-${s.amount}`,
+      key: itemKey(s),
       name: s.service,
       share: s.share,
       amount: s.monthly_amount,
@@ -1880,7 +1923,9 @@ function pieSlicePath(from, to) {
   return `M ${center} ${center} L ${point(from)} A ${PIE_RADIUS} ${PIE_RADIUS} 0 ${large} 1 ${point(to)} Z`;
 }
 
-function ShareAnalysis({ subscriptions, total }) {
+function ShareAnalysis({ subscriptions, total, onSelect }) {
+  // "기타"로 묶인 조각은 한 구독이 아니라서 전체 추이로 보낸다
+  const select = (key) => onSelect(key === "others" ? null : key);
   const [active, setActive] = useState(null);
   const [tip, setTip] = useState(null);
   const items = shareItems(subscriptions);
@@ -1919,6 +1964,7 @@ function ShareAnalysis({ subscriptions, total }) {
                 r={PIE_RADIUS}
                 fill={slices[0].color}
                 onPointerEnter={() => setActive(slices[0].key)}
+                onClick={() => select(slices[0].key)}
               />
             ) : (
               slices.map((slice) => (
@@ -1928,6 +1974,7 @@ function ShareAnalysis({ subscriptions, total }) {
                   d={pieSlicePath(slice.from, slice.to)}
                   fill={slice.color}
                   onPointerEnter={() => setActive(slice.key)}
+                  onClick={() => select(slice.key)}
                 />
               ))
             )}
@@ -1952,10 +1999,15 @@ function ShareAnalysis({ subscriptions, total }) {
               }}
               onPointerLeave={() => setActive(null)}
             >
-              <i style={{ background: slice.color }} />
-              <span title={slice.name}>{slice.name}</span>
-              <b>{slice.share}%</b>
-              <small>{won(slice.amount)}</small>
+              <button type="button" aria-label={`${slice.name} ${slice.share}%, 구독료 추이 보기`} onClick={() => select(slice.key)}>
+                <i style={{ background: slice.color }} />
+                <span title={slice.name}>{slice.name}</span>
+                <b>{slice.share}%</b>
+                <small>{won(slice.amount)}</small>
+                <svg className="share-go" aria-hidden="true" width="6" height="10" viewBox="0 0 6 10">
+                  <path d="M1 1l4 4-4 4" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
             </li>
           ))}
         </ol>
@@ -2390,11 +2442,15 @@ function CancelConfirmation({ sub, onClose, onConfirm }) {
 // 확인하러 가기로 들어온 뒤 화면이 자리 잡고 나서 펼쳐야, 원래 접혀 있던 줄이 열리는 게 보인다
 const REVIEW_OPEN_DELAY_MS = 300;
 
-function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, onCancelVisit, offline, reviewRequestedAt = 0 }) {
-  const [open, setOpen] = useState(false);
-  const [everOpened, setEverOpened] = useState(false); // 한 번 열면 닫을 때도 내용을 남겨 두어 부드럽게 접는다
+function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, onCancelVisit, offline, reviewRequestedAt = 0, focused = false }) {
+  const rowRef = useRef(null);
+  const [open, setOpen] = useState(focused); // 소비 분석의 "구독 상세 보기"로 오면 펼친 채로 시작한다
+  const [everOpened, setEverOpened] = useState(focused); // 한 번 열면 닫을 때도 내용을 남겨 두어 부드럽게 접는다
   const [reviewOpen, setReviewOpen] = useState(false); // 출처 확인 줄: 해지 칸 버튼을 누르면 후보 고르기가 내려온다
   const needsReview = sub.confidence !== "high";
+  useEffect(() => {
+    if (focused) rowRef.current.scrollIntoView({ behavior: "instant", block: "center" });
+  }, [focused]);
   useEffect(() => {
     // 방금 요청된 경우만: 나중에 메뉴로 내 구독에 다시 와도 저절로 열리지 않게 한다
     if (!needsReview || !reviewRequestedAt || Date.now() - reviewRequestedAt > 1500) return;
@@ -2414,7 +2470,7 @@ function Subscription({ sub, onConfirmed, onStatus, onKind, onRemoveManual, onCa
         ? { className: "confirmed", label: "서비스 확인됨" }
         : { className: "review", label: "출처 확인 필요" };
   return (
-    <article className={`subscription-item${open ? " open" : ""}${confirmed ? "" : " needs-review"}`}>
+    <article ref={rowRef} className={`subscription-item${open ? " open" : ""}${confirmed ? "" : " needs-review"}`}>
       <div className="subscription-row">
         <button
           type="button"

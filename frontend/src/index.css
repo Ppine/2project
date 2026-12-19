@@ -730,3 +730,13 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 /* 해지 칸의 보조 동작: "이미 해지함"은 해지하러 가기 아래에 작은 글자 버튼으로 둔다 */
 .already-cancelled { padding: 2px 4px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .already-cancelled:hover { color: var(--navy); }
+
+/* 데모 명세서 고르기 */
+.demo-picker { display: grid; gap: 6px; margin: 14px 0 4px; }
+.demo-picker label { display: grid; gap: 6px; color: var(--muted); font-size: 13px; font-weight: 700; }
+.demo-picker select { appearance: none; -webkit-appearance: none; width: 100%; min-height: 44px; padding: 10px 38px 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--white) var(--chevron-down) no-repeat right 14px center / 10px 6px; color: var(--navy); font: inherit; font-weight: 600; cursor: pointer; text-overflow: ellipsis; }
+.demo-picker label:focus-within { outline: none; }
+.demo-picker select:focus { outline: none; border-color: #a89572; }
+.demo-picker select:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.demo-picker select:disabled { opacity: .6; cursor: default; }
+.demo-picker small { color: var(--muted); font-size: 12px; line-height: 1.5; }

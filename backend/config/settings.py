@@ -155,6 +155,9 @@ REST_FRAMEWORK = {
     # 명세서 올리기는 분석·LLM 호출이라 계정마다 시간당 횟수를 제한한다 (서버를 오래 붙잡는 요청 방지)
     "DEFAULT_THROTTLE_RATES": {"auth": "10/min", "upload": "30/hour"},
 }
+if PRODUCTION:
+    # 공개 서버에서는 Django REST 의 웹 화면(Browsable API)을 숨기고 JSON 만 준다
+    REST_FRAMEWORK["DEFAULT_RENDERER_CLASSES"] = ["rest_framework.renderers.JSONRenderer"]
 
 # 웹 대시보드 세션. 세션 쿠키는 스크립트가 못 읽고(HttpOnly), 다른 사이트에서 오는 요청에는 붙지 않는다(Lax).
 SESSION_COOKIE_HTTPONLY = True

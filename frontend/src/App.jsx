@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import demoCsv from "../../data/demo_card_2026.csv?raw";
+import { DEFAULT_DEMO, DEMO_FILES, DEMO_GROUPS, DEMO_NAMES } from "./demoFiles.js";
 import { fullDate, shortDate, todayKey, won } from "./format.js";
 import { itemKey } from "./trend.js";
 import TrendPanel from "./TrendPanel.jsx";
@@ -611,6 +612,7 @@ function App() {
   const [user, setUser] = useState(null);
   const [inviteRequired, setInviteRequired] = useState(false);
   const [connecting, setConnecting] = useState(false);
+  const [demoName, setDemoName] = useState(DEFAULT_DEMO);
   const [connectStep, setConnectStep] = useState(0);
   const { page, item: routeItem } = usePage();
   const sidebar = useHoverSidebar();
@@ -634,13 +636,15 @@ function App() {
     setError("");
     setNotice("");
     try {
+      const chosen = DEMO_FILES.find((file) => file.name === demoName) ?? DEMO_FILES[0];
+      const text = chosen ? await chosen.load() : demoCsv;
       const data = await postStatement(
-        new File([demoCsv], DEMO_FILENAME, { type: "text/csv" }),
+        new File([text], chosen?.name ?? DEMO_FILENAME, { type: "text/csv" }),
       );
       setOfflineDemo(false);
       applyResult(data);
       if (data.statement.added === 0)
-        setNotice("데모 명세서는 이미 가져왔어요. 새로 추가된 결제는 없어요.");
+        setNotice("이 데모 명세서는 이미 가져왔어요. 새로 추가된 결제는 없어요.");
     } catch (e) {
       if (isNetworkError(e)) {
         // 백엔드 미실행 상태에서도 프론트 데모를 바로 볼 수 있도록 로컬 예시를 표시합니다.
@@ -956,6 +960,8 @@ function App() {
         connecting={connecting}
         step={connectStep}
         onConnect={connectDemo}
+        demoName={demoName}
+        onDemoChange={setDemoName}
         onUpload={uploadFromOnboarding}
         uploading={loading}
         username={user?.username}
@@ -1012,7 +1018,7 @@ function App() {
   };
   const statements = result?.statements ?? [];
   const onlyDemo =
-    statements.length > 0 && statements.every((s) => s.filename === DEMO_FILENAME);
+    statements.length > 0 && statements.every((s) => DEMO_NAMES.has(s.filename));
 
   // 대시보드는 모든 섹션을 모아 보여 주고, 각 탭은 자기 섹션만 보여 준다.
   const showOn = (id) => page === PAGE_IDS[0] || page === id;
@@ -1502,6 +1508,8 @@ function App() {
                     onDelete={deleteStatement}
                     onFiles={uploadStatements}
                     onReloadDemo={loadDemo}
+                    demoName={demoName}
+                    onDemoChange={setDemoName}
                   />
                 )}
 
@@ -1509,7 +1517,8 @@ function App() {
                   <span className="footer-lock">⌑</span>{" "}
                   {onlyDemo || offlineDemo ? (
                     <>
-                      <b>{DEMO_FILENAME}</b>는 실제 금융 정보가 아닌 가상 결제 내역이에요.
+                      데모 명세서(<b>{offlineDemo ? DEMO_FILENAME : statements.map((s) => s.filename).join(", ")}</b>)는
+                      실제 금융 정보가 아닌 가상 결제 내역이에요.
                     </>
                   ) : (
                     <>직접 올린 명세서 {statements.length}개의 결제 내역을 분석했어요.</>
@@ -2156,7 +2165,7 @@ function monthsBetween(start, end) {
   return (y2 - y1) * 12 + (m2 - m1) + 1;
 }
 
-function StatementsSection({ statements, offline, loading, onDelete, onFiles, onReloadDemo }) {
+function StatementsSection({ statements, offline, loading, onDelete, onFiles, onReloadDemo, demoName, onDemoChange }) {
   const starts = statements.map((s) => s.period_start).filter(Boolean).sort();
   const ends = statements.map((s) => s.period_end).filter(Boolean).sort();
   const months = starts.length ? monthsBetween(starts[0], ends.at(-1)) : 0;
@@ -2208,13 +2217,38 @@ function StatementsSection({ statements, offline, loading, onDelete, onFiles, on
           ))
         )}
       </div>
+      {!offline && <DemoPicker value={demoName} onChange={onDemoChange} disabled={loading} />}
       <div className="statement-actions">
         <UploadButton loading={loading} onFiles={onFiles} />
         <button className="refresh-button" type="button" onClick={onReloadDemo} disabled={loading}>
-          <span className={loading ? "spin" : ""}>↻</span> 데모 명세서 다시 불러오기
+          <span className={loading ? "spin" : ""}>↻</span> 선택한 데모 명세서 불러오기
         </button>
       </div>
     </section>
+  );
+}
+
+// 연동할 데모 명세서를 고른다. 고른 파일의 설명을 아래에 보여 준다.
+function DemoPicker({ value, onChange, disabled }) {
+  const current = DEMO_FILES.find((file) => file.name === value);
+  return (
+    <div className="demo-picker">
+      <label>
+        연동할 데모 데이터
+        <select value={value} onChange={(e) => onChange(e.target.value)} disabled={disabled}>
+          {DEMO_GROUPS.map(({ group, files }) => (
+            <optgroup label={group} key={group}>
+              {files.map((file) => (
+                <option value={file.name} key={file.name}>
+                  {file.label}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+        </select>
+      </label>
+      {current && <small>{current.description}</small>}
+    </div>
   );
 }
 
@@ -2224,7 +2258,7 @@ const CONNECT_STEPS = [
   "서비스와 다음 결제일을 정리하고 있어요",
 ];
 
-function Onboarding({ connecting, step, onConnect, onUpload, uploading, username, onLogout, error }) {
+function Onboarding({ connecting, step, onConnect, onUpload, uploading, username, onLogout, error, demoName, onDemoChange }) {
   return (
     <main className="onboarding-shell">
       <BrandHeader>
@@ -2256,6 +2290,7 @@ function Onboarding({ connecting, step, onConnect, onUpload, uploading, username
             </div>
             <span className="source-badge">시연 데이터</span>
           </div>
+          {!connecting && <DemoPicker value={demoName} onChange={onDemoChange} />}
           {connecting ? (
             <div className="connect-progress" aria-live="polite">
               <div className="progress-heading">

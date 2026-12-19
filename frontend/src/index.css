@@ -721,9 +721,6 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 .alert-card.resolved .icon-image { opacity: .55; }
 .refresh-button .icon-image { display: inline-block; width: 20px; height: 20px; vertical-align: -5px; }
 
-/* 임시 버전 표시 (VersionTag): 데모데이 전에 지운다 */
-.version-tag { position: fixed; left: 0; right: 0; bottom: 0; padding: 4px 8px; text-align: center; font-size: 11px; color: var(--muted); background: rgba(243, 237, 226, .92); pointer-events: none; z-index: 5; }
-
 /* 온보딩에서 데모 대신 내 명세서를 바로 올리는 선택지 */
 .onboarding-upload { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; max-width: 460px; margin-top: 13px; color: var(--muted); font-size: 12.5px; }
 

@@ -8,11 +8,15 @@ CSV 포맷은 FORMATS 에 헤더 매핑으로 등록한다. 매핑에 없는 컬
 import csv
 import io
 import re
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile
 from dataclasses import dataclass
 from datetime import date, datetime
 
 UNSUPPORTED_MESSAGE = "지원하지 않는 명세서 형식입니다"
+# 올릴 수 있는 파일의 한도. 은행 CSV·엑셀 1년치는 1MB 안쪽이고, 휴대폰 캡처 이미지도 10MB 를 넘지 않는다.
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+MAX_TRANSACTIONS = 20000  # 한 파일의 거래 수. 개인 1~2년치 카드 내역보다 훨씬 크다
+MAX_UNZIPPED_BYTES = 60 * 1024 * 1024  # xlsx 는 zip 이라, 작은 파일이 거대하게 풀리는 압축 폭탄을 막는다
 
 # 공통 필드 -> 명세서 헤더
 FORMATS = {
@@ -105,6 +109,19 @@ def _pay_type(value: str) -> str:
 
 
 def parse_statement(filename: str, data: bytes, image_reader=None) -> list[Transaction]:
+    """명세서 파일을 거래 목록으로 읽는다. 크기·거래 수 한도를 넘거나 읽을 수 없으면 UnsupportedFormat."""
+    if len(data) > MAX_UPLOAD_BYTES:
+        raise UnsupportedFormat(f"파일이 너무 큽니다. {MAX_UPLOAD_BYTES // (1024 * 1024)}MB 이하로 올려 주세요")
+    try:
+        transactions = _parse_statement(filename, data, image_reader)
+    except csv.Error as exc:  # 칸 하나가 128KB 를 넘는 등 CSV 로 읽을 수 없는 파일
+        raise UnsupportedFormat("CSV 파일을 읽지 못했습니다. 파일 형식을 확인해 주세요") from exc
+    if len(transactions) > MAX_TRANSACTIONS:
+        raise UnsupportedFormat(f"거래가 너무 많습니다. {MAX_TRANSACTIONS:,}건 이하로 나눠 올려 주세요")
+    return transactions
+
+
+def _parse_statement(filename: str, data: bytes, image_reader=None) -> list[Transaction]:
     """image_reader(data, mime_type) -> [{"date", "merchant", "amount"}]: 캡처 이미지에서 지출만 뽑는다."""
     suffix = "." + filename.lower().rpartition(".")[2]
     if suffix in IMAGE_TYPES:
@@ -171,6 +188,15 @@ def _parse_spreadsheet(suffix: str, data: bytes) -> list[Transaction]:
         if isinstance(value, float) and value.is_integer():
             return str(int(value))
         return str(value).replace("\x00", "").strip()
+
+    if suffix == ".xlsx":
+        try:
+            with ZipFile(io.BytesIO(data)) as archive:
+                unzipped = sum(info.file_size for info in archive.infolist())
+        except BadZipFile as exc:
+            raise UnsupportedFormat("엑셀 파일을 읽지 못했습니다. 파일 형식을 확인해 주세요") from exc
+        if unzipped > MAX_UNZIPPED_BYTES:
+            raise UnsupportedFormat("엑셀 파일이 너무 큽니다. 기간을 나눠 올려 주세요")
 
     try:
         if suffix == ".xlsx":

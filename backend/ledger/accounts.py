@@ -7,6 +7,9 @@
 - 로그인 실패 메시지는 아이디가 없는지 비밀번호가 틀렸는지 구분하지 않는다.
 """
 
+import hmac
+import os
+
 from django.contrib.auth import authenticate, get_user_model, login, logout
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -36,6 +39,11 @@ def _enforce_csrf(request):
     SessionAuthentication().enforce_csrf(request)
 
 
+def _invite_code() -> str:
+    """가입에 필요한 초대 코드. 환경변수 INVITE_CODE 를 비워 두면 누구나 가입할 수 있다(로컬 개발 기본값)."""
+    return os.environ.get("INVITE_CODE", "").strip()
+
+
 def _credentials(request):
     username = str(request.data.get("username", "")).strip()
     password = str(request.data.get("password", ""))
@@ -52,7 +60,10 @@ class MeView(APIView):
     def get(self, request):
         if request.user and request.user.is_authenticated:
             return Response(_user_body(request.user))
-        return Response({"user": None})
+        body = {"user": None}
+        if _invite_code():
+            body["invite_required"] = True  # 가입 화면이 초대 코드 칸을 보여 준다
+        return Response(body)
 
 
 class AuthFormView(APIView):
@@ -70,6 +81,14 @@ class AuthFormView(APIView):
 class SignupView(AuthFormView):
     def post(self, request):
         username, password = _credentials(request)
+        expected = _invite_code()
+        if expected:
+            given = str(request.data.get("invite_code", "")).strip()
+            # 시간차로 코드를 추측하지 못하게 상수 시간으로 비교한다. 아이디 중복 여부보다 먼저 확인한다.
+            if not hmac.compare_digest(given.encode(), expected.encode()):
+                message = "초대 코드가 맞지 않아요."
+                return Response({"error": "invite_code", "detail": message, "fields": {"invite_code": [message]}},
+                                status.HTTP_400_BAD_REQUEST)
         errors = {}
         try:
             User.username_validator(username)

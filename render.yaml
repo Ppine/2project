@@ -1,0 +1,33 @@
+# Render 블루프린트: 대시보드에서 New > Blueprint 로 이 저장소를 연결하면 백엔드(Django)가 만들어진다.
+# 비밀 값(sync: false)은 이 파일에 적지 않고 대시보드에서 직접 입력한다.
+services:
+  - type: web
+    name: dongguma-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    # 무료 플랜은 파일이 휘발되어 잠들었다 깨면 DB 가 비어 있다. 그래서 시작할 때마다 DB 와 구독료 표를 만든다.
+    startCommand: cd backend && python manage.py migrate --noinput && python manage.py load_service_fees && gunicorn config.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 120
+    healthCheckPath: /api/auth/me/
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: DJANGO_DEBUG
+        value: "0"
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_SECURE_COOKIES
+        value: "1"
+      # 서비스 이름을 바꿨다면 렌더가 정해 준 주소(xxx.onrender.com)로 맞춘다
+      - key: DJANGO_ALLOWED_HOSTS
+        value: dongguma-api.onrender.com
+      # 프론트(Vercel) 주소. 예: https://dongguma.vercel.app
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        sync: false
+      - key: INVITE_CODE
+        sync: false
+      # 만료될 키라면 비워 둔다. 비우면 규칙·구독료 표로만 출처를 추론하고 이미지 업로드는 되지 않는다.
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: LLM_PROVIDER
+        value: anthropic

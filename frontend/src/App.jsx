@@ -609,6 +609,7 @@ function App() {
   // checking -> auth(로그인) -> onboarding(데이터 없음) | dashboard
   const [screen, setScreen] = useState("checking");
   const [user, setUser] = useState(null);
+  const [inviteRequired, setInviteRequired] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [connectStep, setConnectStep] = useState(0);
   const { page, item: routeItem } = usePage();
@@ -682,6 +683,7 @@ function App() {
   async function checkSession() {
     try {
       const data = await api("/api/auth/me/");
+      setInviteRequired(Boolean(data.invite_required));
       setUser(data.user);
       if (data.user) await enterApp();
       else setScreen("auth");
@@ -940,6 +942,7 @@ function App() {
   if (screen === "auth")
     return (
       <AuthScreen
+        inviteRequired={inviteRequired}
         onAuthenticated={(nextUser) => {
           setUser(nextUser);
           enterApp();
@@ -2349,14 +2352,16 @@ function BrandHeader({ children }) {
   );
 }
 
-function AuthScreen({ onAuthenticated }) {
+function AuthScreen({ onAuthenticated, inviteRequired }) {
   const [mode, setMode] = useState("login");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
   const [error, setError] = useState("");
   const [fields, setFields] = useState({});
   const [busy, setBusy] = useState(false);
   const signup = mode === "signup";
+  const needsInvite = signup && inviteRequired;
 
   async function submit(event) {
     event.preventDefault();
@@ -2364,7 +2369,7 @@ function AuthScreen({ onAuthenticated }) {
     setError("");
     setFields({});
     try {
-      const data = await api(`/api/auth/${mode}/`, jsonPost({ username, password }));
+      const data = await api(`/api/auth/${mode}/`, jsonPost({ username, password, ...(needsInvite && { invite_code: inviteCode }) }));
       setPassword("");
       onAuthenticated(data.user);
     } catch (e) {
@@ -2439,12 +2444,30 @@ function AuthScreen({ onAuthenticated }) {
                 <small>8자 이상, 흔하거나 숫자로만 된 비밀번호는 쓸 수 없어요.</small>
               )}
             </label>
+            {needsInvite && (
+              <label>
+                초대 코드
+                <input
+                  name="invite_code"
+                  autoComplete="off"
+                  value={inviteCode}
+                  onChange={(e) => setInviteCode(e.target.value)}
+                  required
+                  aria-invalid={Boolean(fields.invite_code)}
+                />
+                {fields.invite_code ? (
+                  <small className="field-error">{fields.invite_code.join(" ")}</small>
+                ) : (
+                  <small>초대받은 분만 가입할 수 있어요.</small>
+                )}
+              </label>
+            )}
             {error && !Object.keys(fields).length && (
               <p className="auth-error" role="alert">
                 {error}
               </p>
             )}
-            <button className="connect-button" type="submit" disabled={busy || !username || !password}>
+            <button className="connect-button" type="submit" disabled={busy || !username || !password || (needsInvite && !inviteCode)}>
               {busy ? "확인하는 중…" : signup ? "가입하고 시작하기" : "로그인"} <span>→</span>
             </button>
           </form>

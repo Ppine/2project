@@ -6,19 +6,23 @@ from django.db.models import Min
 from rest_framework import status
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.response import Response
+from rest_framework.throttling import ScopedRateThrottle
 from rest_framework.views import APIView
 
 from analysis.clean import clean_merchant, describe_merchant
 from analysis.infer import analyze, explain_charge, match_service_candidates
 from analysis.llm import PersistentInferer, StoredInferer, make_inferer, make_statement_reader
 from analysis.notifications import parse_notification
-from analysis.parsers import UnsupportedFormat, parse_statement
+
+from analysis.parsers import MAX_UPLOAD_BYTES, UnsupportedFormat, parse_statement
 
 from datetime import date
 
 from .models import (AgentToken, ManualSubscription, MerchantAlias, ServiceFee, Statement, SubscriptionKind, SubscriptionState,
                      Transaction)
 from .permissions import DashboardPermission, IsAppToken, MerchantAliasPermission
+
+MAX_TRANSACTIONS_PER_ACCOUNT = 50000  # 한 계정에 쌓이는 거래의 상한. 1년치 여러 카드를 올려도 이보다 훨씬 작다
 
 NO_TRANSACTIONS = {"error": "no_transactions", "detail": "아직 수집된 결제 내역이 없습니다."}
 
@@ -65,6 +69,11 @@ class StatementUploadView(DashboardView):
     """명세서 업로드·목록·전체 삭제. 새 명세서는 이전 명세서에 더해 쌓인다 (1년치 이력을 모으기 위해)."""
 
     parser_classes = [MultiPartParser]
+    throttle_scope = "upload"
+
+    def get_throttles(self):
+        # 올리기(분석·LLM 호출)만 제한한다. 처음 열 때의 목록 조회까지 막으면 안 된다.
+        return [ScopedRateThrottle()] if self.request.method == "POST" else []
 
     def get(self, request):
         """웹 대시보드가 처음 열릴 때 쓴다: 올린 명세서 목록과 (거래가 있으면) 분석 결과."""
@@ -78,6 +87,9 @@ class StatementUploadView(DashboardView):
         upload = request.FILES.get("file")
         if not upload:
             return Response({"error": "no_file", "detail": "명세서 파일을 선택해 주세요."}, status.HTTP_400_BAD_REQUEST)
+        if upload.size > MAX_UPLOAD_BYTES:  # 다 읽기 전에 거절한다
+            return Response({"error": "too_large", "detail": f"파일이 너무 큽니다. {MAX_UPLOAD_BYTES // (1024 * 1024)}MB 이하로 올려 주세요."},
+                            status.HTTP_413_REQUEST_ENTITY_TOO_LARGE)
         reader = make_statement_reader()
         try:
             parsed = parse_statement(upload.name, upload.read(), reader)
@@ -89,6 +101,9 @@ class StatementUploadView(DashboardView):
             return Response(body, status.HTTP_400_BAD_REQUEST)
 
         owner = request.user
+        if Transaction.objects.filter(owner=owner).count() + len(parsed) > MAX_TRANSACTIONS_PER_ACCOUNT:
+            return Response({"error": "too_many", "detail": "이 계정에 올릴 수 있는 거래 수를 넘었어요. 전체 삭제 후 다시 올려 주세요."},
+                            status.HTTP_400_BAD_REQUEST)
         with transaction.atomic():
             # 이미 올린 명세서와 기간이 겹치면 겹치는 거래는 건너뛴다. 같은 날 같은 금액의 결제가 실제로 여러 건일 수
             # 있어 건수로 비교한다: 이미 2건 있고 새 명세서에 3건 있으면 1건만 더한다.
@@ -100,7 +115,7 @@ class StatementUploadView(DashboardView):
                 Transaction.objects.filter(owner=owner, source=Transaction.UPLOAD).aggregate(start=Min("date"))["start"],
             )
             previous_start = min((d for d in previous_start_values if d), default=None)
-            statement = Statement.objects.create(owner=owner, filename=upload.name,
+            statement = Statement.objects.create(owner=owner, filename=upload.name[:255],
                                                  coverage_start=getattr(parsed, "period_start", None),
                                                  coverage_end=getattr(parsed, "period_end", None),
                                                  coverage_basis=getattr(parsed, "period_basis", ""))
@@ -120,7 +135,7 @@ class StatementUploadView(DashboardView):
                 statement.delete()
 
         result = _analysis(owner, infer=True)
-        summary = {"filename": upload.name, "transactions": len(parsed), "added": len(new_rows),
+        summary = {"filename": upload.name[:255], "transactions": len(parsed), "added": len(new_rows),
                    "skipped": len(parsed) - len(new_rows)}
         return Response({"statement": summary, "statements": _statements(owner), **result}, status.HTTP_201_CREATED)
 

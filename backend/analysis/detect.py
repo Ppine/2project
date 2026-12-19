@@ -27,6 +27,9 @@ CYCLES = {
     "yearly": (335, 370),
 }
 MIN_CHARGES = 2
+# 같은 가맹점·금액 결제가 이보다 많으면 구독이 아니라 일상 소비(매일 사는 커피 등)이거나 악의적으로 부풀린 파일이다.
+# find_cycle 이 건수의 제곱에 비례해 느려져서, 큰 묶음은 계산하지 않고 건너뛴다. 1년 매일 결제(365건)까지 허용.
+MAX_GROUP_SIZE = 400
 MAX_EXTRA_RATIO = 3  # 반복 결제 3건당 끼어든 결제 1건까지
 # 해외 결제는 승인일이 며칠씩 밀려 기록되어(24~36일 간격이 섞인다) 월 간격을 넓힌다
 FOREIGN_CYCLES = {"monthly": (24, 37), "yearly": (335, 370)}
@@ -81,6 +84,8 @@ def detect_subscriptions(transactions: list[Transaction]) -> list[Recurring]:
 
     segments = []
     for txs in groups.values():
+        if len(txs) > MAX_GROUP_SIZE:
+            continue
         txs.sort(key=lambda t: t.date)
         found = find_cycle(txs)
         if found:
@@ -110,6 +115,8 @@ def _detect_foreign(transactions: list[Transaction], used: set[int]) -> list[Rec
 
     segments = []
     for txs in groups.values():
+        if len(txs) > MAX_GROUP_SIZE:
+            continue
         median = statistics.median(tx.amount for tx in txs)
         near = sorted((tx for tx in txs if abs(tx.amount - median) <= median * FOREIGN_TOLERANCE),
                       key=lambda t: t.date)

@@ -462,6 +462,27 @@ def test_signup_validation(anon, user):
     assert bad_name.status_code == 400 and "username" in bad_name.json()["fields"]
 
 
+def test_signup_requires_invite_code_when_configured(anon, monkeypatch):
+    monkeypatch.setenv("INVITE_CODE", "snulion")
+    assert anon.get("/api/auth/me/").json() == {"user": None, "invite_required": True}
+    for body in ({}, {"invite_code": "wrong"}, {"invite_code": "SNULION"}):
+        response = anon.post("/api/auth/signup/", {"username": "gina", "password": PASSWORD, **body}, format="json")
+        assert response.status_code == 400 and response.json()["error"] == "invite_code"
+        assert "invite_code" in response.json()["fields"]
+    ok = anon.post("/api/auth/signup/", {"username": "gina", "password": PASSWORD, "invite_code": " snulion "},
+                   format="json")
+    assert ok.status_code == 201
+    # 로그인은 초대 코드가 필요 없다
+    anon.post("/api/auth/logout/")
+    assert anon.post("/api/auth/login/", {"username": "gina", "password": PASSWORD}, format="json").status_code == 200
+
+
+def test_signup_is_open_without_invite_code(anon, monkeypatch):
+    monkeypatch.delenv("INVITE_CODE", raising=False)
+    assert "invite_required" not in anon.get("/api/auth/me/").json()
+    assert anon.post("/api/auth/signup/", {"username": "hana", "password": PASSWORD}, format="json").status_code == 201
+
+
 def test_login_is_rate_limited(anon, user):
     codes = [anon.post("/api/auth/login/", {"username": user.username, "password": "nope-nope-1"},
                        format="json").status_code for _ in range(11)]

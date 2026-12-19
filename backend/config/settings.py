@@ -30,6 +30,17 @@ SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "django-insecure-dev-only")
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
 
+# 공개 서버로 올린 것으로 보이는 경우(HTTPS 쿠키를 켰거나 Render 가 넣어 주는 RENDER 환경변수가 있을 때)에는
+# 개발용 기본값으로 뜨지 않게 한다. 저장소에 공개된 SECRET_KEY 로 세션을 위조하거나, DEBUG 화면으로 설정이 새는 것을 막는다.
+PRODUCTION = os.environ.get("DJANGO_SECURE_COOKIES") == "1" or bool(os.environ.get("RENDER"))
+if PRODUCTION:
+    from django.core.exceptions import ImproperlyConfigured
+
+    if DEBUG:
+        raise ImproperlyConfigured("운영에서는 DJANGO_DEBUG=0 으로 설정해야 합니다.")
+    if SECRET_KEY == "django-insecure-dev-only" or len(SECRET_KEY) < 32:
+        raise ImproperlyConfigured("운영에서는 DJANGO_SECRET_KEY 에 32자 이상의 새 무작위 값을 설정해야 합니다.")
+
 # 폰 앱이 같은 Wi-Fi 에서 직접 붙을 때 PC 의 IP 를 추가한다. 예: DJANGO_ALLOWED_HOSTS=192.168.0.12
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "10.0.2.2"] + [
     h.strip() for h in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",") if h.strip()
@@ -141,7 +152,8 @@ REST_FRAMEWORK = {
     "EXCEPTION_HANDLER": "ledger.exceptions.exception_handler",
     "UNAUTHENTICATED_USER": None,
     # 회원가입·로그인 시도 횟수 제한 (IP 기준)
-    "DEFAULT_THROTTLE_RATES": {"auth": "10/min"},
+    # 명세서 올리기는 분석·LLM 호출이라 계정마다 시간당 횟수를 제한한다 (서버를 오래 붙잡는 요청 방지)
+    "DEFAULT_THROTTLE_RATES": {"auth": "10/min", "upload": "30/hour"},
 }
 
 # 웹 대시보드 세션. 세션 쿠키는 스크립트가 못 읽고(HttpOnly), 다른 사이트에서 오는 요청에는 붙지 않는다(Lax).
@@ -156,5 +168,9 @@ CSRF_TRUSTED_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"] + [
 ]
 # HTTPS 로 배포하면 DJANGO_SECURE_COOKIES=1 로 쿠키를 HTTPS 에서만 보낸다.
 SESSION_COOKIE_SECURE = CSRF_COOKIE_SECURE = os.environ.get("DJANGO_SECURE_COOKIES") == "1"
+if PRODUCTION:
+    # Render 같은 프록시 뒤에서는 프록시가 HTTPS 여부를 헤더로 알려 준다
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_CONTENT_TYPE_NOSNIFF = True
 
 SERVICE_FEES_CSV = REPO_DIR / "docs" / "service fee modified.csv"

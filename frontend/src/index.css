@@ -196,7 +196,7 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 .account-facts dd { margin: 2px 0 0; color: var(--navy); font-size: 14px; font-weight: 700; }
 .account-password.auth-card { width: 100%; }
 .account-password h3 { margin: 0; }
-.account-password label:focus-within, .add-subscription-form label:focus-within, .manual-service-form label:focus-within { outline: none; }
+.auth-card label:focus-within, .account-password label:focus-within, .add-subscription-form label:focus-within, .manual-service-form label:focus-within { outline: none; }
 .account-password .ghost-button { justify-self: start; }
 .account-success { margin: 0; padding: 10px 12px; border-radius: 9px; background: var(--sage); color: var(--muted); font-size: 14px; font-weight: 700; }
 /* 알림 창: 뒤 화면을 어둡게 하지 않고 오른쪽에 붙는 수신함 */
@@ -676,7 +676,7 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 /* 직접 추가 폼: 클릭할 때마다 굵은 테두리가 생기지 않게, 칸의 테두리 색만 진해진다 (체크박스는 키보드로 왔을 때만 외곽선) */
 .add-subscription-form input:not([type="checkbox"]):focus, .add-subscription-form select:focus { outline: none; border-color: #a89572; }
 .add-subscription-form input[type="checkbox"]:focus-visible,
-.manual-service-form input:focus-visible, .account-password input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.manual-service-form input:focus-visible, .account-password input:focus-visible, .auth-card input:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 @media (max-width: 520px) {
   .section-heading { flex-wrap: wrap; align-items: flex-start; }
   .subscription-heading-actions { flex-wrap: wrap; min-width: 0; max-width: 100%; }
@@ -688,6 +688,7 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
   .ghost-button, .refresh-button, .candidate-button, .subscription-sort select,
   .manual-service-form button, .manual-service-form input { min-height: 44px; }
   .service-toggle, .cancel-link, .brand, .trend-actions .ghost-button, .trend-actions .cancel-link { min-height: 44px; }
+  .already-cancelled { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
   .profile-link { min-height: 44px; }
   .replay-onboarding { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; justify-content: center; padding: 0 8px; }
 }
@@ -725,3 +726,7 @@ h1 { margin-bottom: 8px; color: var(--navy); font-size: clamp(40px, 4.5vw, 52px)
 
 /* 온보딩에서 데모 대신 내 명세서를 바로 올리는 선택지 */
 .onboarding-upload { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; max-width: 460px; margin-top: 13px; color: var(--muted); font-size: 12.5px; }
+
+/* 해지 칸의 보조 동작: "이미 해지함"은 해지하러 가기 아래에 작은 글자 버튼으로 둔다 */
+.already-cancelled { padding: 2px 4px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.already-cancelled:hover { color: var(--navy); }

@@ -161,3 +161,38 @@ GOOD_KEY = "k" * 48
 def test_production_requires_safe_settings(env, ok):
     result = load_settings(**env)
     assert (result.returncode == 0) == ok, result.stderr[-300:]
+
+
+# --- 공개 서버에서는 /admin/ 과 DRF 웹 화면을 닫는다 ---
+
+PROBE = """
+import django, json
+django.setup()
+from django.conf import settings
+from django.urls import Resolver404, resolve
+try:
+    resolve('/admin/'); admin = True
+except Resolver404:
+    admin = False
+print(json.dumps({"admin": admin, "renderers": settings.REST_FRAMEWORK.get("DEFAULT_RENDERER_CLASSES")}))
+"""
+
+
+def probe(**env):
+    base = {k: v for k, v in os.environ.items() if not k.startswith("DJANGO_") and k != "RENDER"}
+    base.update(env, PYTHONPATH=str(BACKEND_DIR), DJANGO_SETTINGS_MODULE="config.settings")
+    out = subprocess.run([sys.executable, "-c", PROBE], cwd=BACKEND_DIR, env=base, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr[-300:]
+    import json
+    return json.loads(out.stdout.strip().splitlines()[-1])
+
+
+def test_admin_and_browsable_api_closed_in_production():
+    prod = probe(RENDER="1", DJANGO_DEBUG="0", DJANGO_SECRET_KEY=GOOD_KEY)
+    assert prod["admin"] is False
+    assert prod["renderers"] == ["rest_framework.renderers.JSONRenderer"]
+
+
+def test_admin_and_browsable_api_stay_open_locally():
+    local = probe()
+    assert local["admin"] is True and local["renderers"] is None
